@@ -143,6 +143,7 @@ const before = shell;
     `NxAdminUsers=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.AdminUsers}))),` +
     `NxConnections=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.Connections}))),` +
     `NxShelf=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.GameShelf}))),` +
+    `NxPhoneBackup=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.PhoneBackup}))),` +
     `NxPause=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.PauseAll}))),` +
     `NxGameSetup=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.GameSetup}))),` +
     `NxPlayOverlay=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.PlayOverlay}))),` +
@@ -457,6 +458,10 @@ shell = patch(shell, "downloader setup", `x==="torrent"&&(0,e.jsxs)(e.Fragment,{
 
 // Page titles: tabs missing from the title map showed their raw id
 // ("Ai", "Phonebackup", "Become-host").
+// Phone Backup: the private, checked backup (PhoneBackup.jsx, server/phone-backup.ts)
+// replaces the old screen, which saved per browser and never showed the files again.
+shell = patch(shell, "phone backup", `x==="phonebackup"&&(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxPhoneBackup,{})})`,
+  `x==="phonebackup"&&(0,e.jsx)(Ml,{})`, `x==="phonebackup"&&(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxPhoneBackup,{})})`);
 shell = patch(shell, "page titles", `ai:"SaveState AI",phonebackup`,
   `ql={household:"Profiles",`,
   `ql={ai:"SaveState AI",phonebackup:"Phone Backup",remoteplay:"Remote Play","become-host":"Become a Host",party:"Watch Party",gallery:"Photos",photos:"Photo Booklet",matchmaker:"What to Watch",library:"Games",multiplayer:"Multiplayer",emulation:"Emulation Setup",storage:"Storage",activity:"Activity",settings:"Settings",controller:"Controller",logs:"Logs",profile:"Profile",plans:"Plans & Pricing",music:"Music",household:"Profiles",`);

@@ -21,6 +21,8 @@ import chokidar from "chokidar";
 import jwt from "jsonwebtoken";
 import QRCode from "qrcode";
 import { registerFilesLibrary, mediaRootsFor } from "./server/files-library.ts";
+import { registerPhoneBackup } from "./server/phone-backup.ts";
+import { foldersFromEnv } from "./server/storage-places.ts";
 import { registerWatch } from "./server/watch.ts";
 import { neoGeoSet, zipStem } from "./server/neogeo-sets.ts";
 import { createAccess } from "./server/access.ts";
@@ -6375,6 +6377,13 @@ async function startServer() {
   libraryHealth.start();
   app.get("/api/admin/library-health", async (req, res) => {
     try { return res.json(await libraryHealth.report(req.query.fresh === "1")); }
+    catch (e: any) { return res.status(500).json({ error: e?.message ?? String(e) }); }
+  });
+  // Removes downloads the report lists as safe to delete (each is checked again first).
+  app.post("/api/admin/library-health/remove-safe", express.json(), async (req, res) => {
+    const hashes = Array.isArray(req.body?.hashes) ? req.body.hashes.map(String).filter((h: string) => /^[a-f0-9]{40}$/i.test(h)) : [];
+    if (!hashes.length) return res.status(400).json({ error: "Nothing chosen" });
+    try { return res.json(await libraryHealth.removeSafe(hashes)); }
     catch (e: any) { return res.status(500).json({ error: e?.message ?? String(e) }); }
   });
   app.post("/api/admin/library-health/reconnect", async (_req, res) => {
@@ -29627,6 +29636,17 @@ Loop
     res.json({ ok: true });
   });
 
+  // Album ids become folder names under PHOTOS_DIR. Until 2026-12-03 an id of
+  // ".." (sent as %2E%2E) made DELETE remove PERSIST_DIR and uploads write
+  // beside it, for any account allowed to upload.
+  app.use("/api/photos/albums", (req, res, next) => {
+    const raw = req.path.split("/")[1];
+    if (!raw) return next();
+    let id = "";
+    try { id = decodeURIComponent(raw); } catch { /* malformed: refused below */ }
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return res.status(400).json({ error: "Invalid album" });
+    next();
+  });
   app.get("/api/photos/albums", async (req, res) => {
     if (!(await verifyPhotoPin(req))) return res.status(401).json({ error: "PIN required", pinRequired: true });
     const data = await loadAlbumsData();
@@ -31027,6 +31047,14 @@ Format as JSON:
     },
     log: (level, msg) => log(level as any, msg, "files"),
     onMediaChanged: () => { refreshMediaLibrary(true).catch(() => {}); },
+  });
+  // ── Phone backup (private, verified) ──────────────────────────
+  registerPhoneBackup(app, {
+    roots: foldersFromEnv(process.env.NEXUS_PHONE_BACKUP_DIRS).length
+      ? foldersFromEnv(process.env.NEXUS_PHONE_BACKUP_DIRS)
+      : [process.env.NEXUS_PHONE_BACKUP_DIR?.trim() || path.join(os.homedir(), "nexus-phone-backup")],
+    callerOf: (req) => access.callerOf(req),
+    log: (level, msg) => log(level as any, msg, "phone"),
   });
   // ── What to Watch / Discover ───────────────────────────────────────────
   registerWatch(app, {

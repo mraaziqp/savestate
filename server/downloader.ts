@@ -12,7 +12,8 @@
  * qbt-config.json in server.ts); this only reads and fills them.
  */
 import type express from "express";
-import { readFile, writeFile, statfs } from "node:fs/promises";
+import { readFile, writeFile, statfs, mkdir } from "node:fs/promises";
+import { foldersFromEnv, pickFolder, diskOf } from "./storage-places.ts";
 import path from "node:path";
 import type { Caller } from "./access.ts";
 import { receipt, addLiveSource } from "./receipts.ts";
@@ -210,6 +211,21 @@ const KEEP_FREE_BYTES = 50 * 1024 ** 3;
 // The disk guard (below): downloads pause under GUARD_LOW free, carry on above GUARD_OK.
 const GUARD_LOW = 5 * 1024 ** 3;
 const GUARD_OK = 15 * 1024 ** 3;
+// When the download disk is short of room, downloads move to another of the
+// owner's download folders (NEXUS_DOWNLOAD_FOLDERS) that has this much free.
+const SWITCH_MIN_FREE = 50 * 1024 ** 3;
+
+/**
+ * The download folder to switch to when the current one's disk is short of
+ * room: another listed folder, on a different disk, with the most free space
+ * and at least SWITCH_MIN_FREE. Null keeps the current folder.
+ */
+export async function chooseDownloadFolder(current: string, folders: string[],
+  measure?: (f: string) => Promise<number | null>): Promise<{ folder: string; free: number | null } | null> {
+  const here = diskOf(current);
+  const others = folders.filter((f) => diskOf(f) !== here);
+  return others.length ? pickFolder(others, 0, SWITCH_MIN_FREE, measure) : null;
+}
 const norm = (s: string) => s.toLowerCase().replace(/&/g, " and ").replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -573,6 +589,38 @@ export function createDownloader(deps: DownloaderDeps) {
     const free = info.bavail * info.bsize;
     guard.free = free;
     const list = ((await get("torrents/info").catch(() => [])) as any[]);
+    // Short of room and the owner listed other download folders: switch to
+    // the one with the most free space. New downloads go there, and unfinished
+    // ones in the full folder are moved there by qBittorrent and carry on.
+    if (free < GUARD_OK) {
+      const to = await chooseDownloadFolder(prefs.save_path, foldersFromEnv(process.env.NEXUS_DOWNLOAD_FOLDERS)).catch(() => null);
+      if (to) {
+        await mkdir(to.folder, { recursive: true }).catch(() => {});
+        const body = new URLSearchParams({ json: JSON.stringify({ save_path: to.folder }) });
+        await fetch(`${cfg.host}/api/v2/app/setPreferences`, { method: "POST", headers, body, signal: AbortSignal.timeout(10000) }).catch(() => null);
+        const now = await get("app/preferences").catch(() => null);
+        if (path.resolve(String(now?.save_path ?? "")).toLowerCase() === path.resolve(to.folder).toLowerCase()) {
+          const from = path.resolve(prefs.save_path).toLowerCase();
+          const moving = list.filter((t) => t.amount_left > 0 && path.resolve(String(t.save_path ?? "")).toLowerCase() === from);
+          if (moving.length) {
+            await fetch(`${cfg.host}/api/v2/torrents/setLocation`, { method: "POST", headers,
+              body: new URLSearchParams({ hashes: moving.map((t) => t.hash).join("|"), location: to.folder }), signal: AbortSignal.timeout(30000) }).catch(() => null);
+          }
+          // Restart only what the full disk stopped, never what a person paused.
+          const restart = moving.filter((t) => t.state === "error" || t.state === "missingFiles" || guard.paused.includes(t.hash)).map((t) => t.hash);
+          if (restart.length) await act("start", restart);
+          guard.paused = guard.paused.filter((h) => !restart.includes(h));
+          guard.free = to.free;
+          void saveGuard();
+          const gbs = (n: number | null) => `${((n ?? 0) / 1024 ** 3).toFixed(0)} GB`;
+          deps.log("WARN", `Download folder switched: ${prefs.save_path} (${gbs(free)} free) → ${to.folder} (${gbs(to.free)} free); moved ${moving.length} unfinished download(s), restarted ${restart.length}`);
+          receipt({ kind: "download", status: "ok", title: "Downloads moved to a disk with room",
+            detail: `${prefs.save_path} had ${gbs(free)} free, so downloads now go to ${to.folder} (${gbs(to.free)} free). ${moving.length} unfinished download(s) were moved there; finished ones stay where they are.` });
+          return;
+        }
+        deps.log("WARN", `Download folder switch to ${to.folder} did not take (qBittorrent kept ${now?.save_path ?? "?"})`);
+      }
+    }
     if (free < GUARD_LOW) {
       const busy = list.filter((t) => t.amount_left > 0 && !/^(paused|stopped)/.test(t.state)).map((t) => t.hash);
       if (!busy.length) return;

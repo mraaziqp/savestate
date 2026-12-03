@@ -35,6 +35,14 @@ export function LibraryHealth() {
     try { const r = await api("/api/admin/library-health/reconnect", { method: "POST" }); setMsg(r.fixed.length ? `Reconnected ${r.fixed.join(", ")}. Sonarr and Radarr are trying their imports again.` : "No network drive needed reconnecting, or it could not be reached (is the NAS on?)."); await load(true); }
     catch (e) { setMsg(e.message); } finally { setBusy(false); }
   };
+  const removeSafe = async () => {
+    const list = data?.safeToDelete ?? [];
+    if (!list.length) return;
+    if (!window.confirm(`Remove ${list.length} finished download(s) that are already in your library? This frees about ${data.summary.safeToDeleteFreesGb} GB. Your library keeps its own copies; only the downloaded copies and their sharing stop.`)) return;
+    setBusy(true); setMsg(null);
+    try { const r = await api("/api/admin/library-health/remove-safe", { method: "POST", body: { hashes: list.map((x) => x.hash) } }); setMsg(`Removed ${r.removed.length} download(s); about ${r.freedGb} GB freed.`); await load(true); }
+    catch (e) { setMsg(e.message); } finally { setBusy(false); }
+  };
   const s = data?.summary;
   const problems = (s?.storageProblems ?? 0) + (data?.series ?? []).filter((x) => ["storage", "disk", "import"].includes(x.kind)).length;
   const badDrives = (data?.networkDrives ?? []).filter((d) => !/^OK$/i.test(d.status));
@@ -45,7 +53,7 @@ export function LibraryHealth() {
           <h3 style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}><Icon name="check" /> Fix my library
             {!data && !err && <span className="nxa-pill"><Icon name="spinner" size={11} /> Checking…</span>}
             {s && (problems ? <span className="nxa-pill bad">{problems} to fix</span> : s.seriesIncomplete || s.filmsMissing ? <span className="nxa-pill acc">{s.episodesMissing} episodes and {s.filmsMissing} films on the way</span> : <span className="nxa-pill ok">Library complete</span>)}</h3>
-          <p className="nxa-sub" style={{ margin: 0 }}>Every series and film that is still incomplete, why, and what fixes it. This only looks: nothing is deleted or moved.</p>
+          <p className="nxa-sub" style={{ margin: 0 }}>Every series and film that is still incomplete, why, and what fixes it, plus downloads that are safe to delete. Nothing is deleted unless you press Remove.</p>
         </div>
         <div className="nxa-row nxa-wrap">
           {badDrives.length > 0 && <button className="nxa-btn sm primary" disabled={busy} onClick={reconnect}>{busy ? <Icon name="spinner" /> : <Icon name="bolt" />} Reconnect {badDrives.map((d) => d.letter).join(", ")}</button>}
@@ -94,6 +102,18 @@ export function LibraryHealth() {
               <b style={{ fontSize: 13 }}>Finished downloads not added to the library ({data.notImported.length})</b>
               <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 12.5, display: "grid", gap: 3 }}>
                 {data.notImported.slice(0, 40).map((n) => <li key={n.hash}>{n.name} ({n.sizeGb} GB, {n.app}): {n.reason}</li>)}
+              </ul>
+            </div>
+          )}
+          {(data.safeToDelete ?? []).length > 0 && (
+            <div>
+              <div className="nxa-row nxa-wrap" style={{ justifyContent: "space-between", gap: 8 }}>
+                <b style={{ fontSize: 13 }}>Safe to delete: {data.safeToDelete.length} finished downloads already in the library (frees {s.safeToDeleteFreesGb} GB)</b>
+                <button className="nxa-btn sm primary" disabled={busy} onClick={removeSafe}>{busy ? <Icon name="spinner" /> : <Icon name="trash" />} Remove them</button>
+              </div>
+              <p className="nxa-faint" style={{ margin: "2px 0 6px", fontSize: 12 }}>Sonarr or Radarr copied each of these into the library, and the copies were found there. Removing them deletes only the downloaded copy. Each one is checked again before it is removed.</p>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, display: "grid", gap: 3 }}>
+                {data.safeToDelete.slice(0, 40).map((x) => <li key={x.hash}>{x.name} · {x.sizeGb} GB{x.freesGb ? "" : " (same disk as the library: frees nothing)"}</li>)}
               </ul>
             </div>
           )}

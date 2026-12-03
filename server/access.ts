@@ -197,6 +197,9 @@ const RULES: Rule[] = [
   // ── Things that cost the host money or CPU: members only ───────────────
   ["*", /^\/api\/ai\/(chat|navigate|guide|scrape)$/, "member"],
   ["*", "/api/sync/", "member"],
+  // A person's own phone backup (server/phone-backup.ts keeps each to their own folder);
+  // the older per-device routes (also used by PC upload staging) are for signed-in accounts too.
+  ["*", "/api/phone/", "member"],
   ["*", "/api/integrations/steam/", "member"],
 ];
 

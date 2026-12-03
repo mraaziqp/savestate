@@ -185,7 +185,7 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
             fix = rootPlace?.network ? "SaveState reconnects the drive by itself; if it keeps failing, check the NAS is switched on." : "Check the drive holding this series is plugged in.";
           } else if (counts["paused-disk"]) {
             kind = "disk"; why = `${counts["paused-disk"]} download(s) are paused because the download disk is nearly full.`;
-            fix = "Free space on the download disk, or choose a different download folder in qBittorrent.";
+            fix = "SaveState moves downloads to another download folder with room when one is listed (NEXUS_DOWNLOAD_FOLDERS); otherwise free space on the download disk.";
           } else if (counts["import-blocked"]) {
             const top = [...msgs].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
             kind = "import"; why = `${counts["import-blocked"]} finished download(s) weren't added to the library${top ? `: "${top}"` : "."}`;
@@ -251,6 +251,7 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
     }
     orphans.sort((a, b) => (b.sizeGb ?? 0) - (a.sizeGb ?? 0));
     series.sort((a, b) => b.missing - a.missing);
+    const safe = await safeToDelete(torrents, cfg).catch((e) => { errors.push(`Safe-to-delete check: ${e.message}`); return [] as SafeItem[]; });
 
     return {
       at,
@@ -259,9 +260,66 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
         filmsMissing: films.length, notImported: notImported.length,
         storageProblems: storage.filter((s) => s.problem).length + brokenDrives.length,
         untrackedGb: Math.round(orphans.reduce((n, o) => n + (o.sizeGb ?? 0), 0)),
+        safeToDelete: safe.length, safeToDeleteFreesGb: Math.round(safe.reduce((n, s) => n + s.freesGb, 0) * 10) / 10,
       },
-      storage, networkDrives: drives, series, films, notImported, untracked: orphans.slice(0, 200), errors,
+      storage, networkDrives: drives, series, films, notImported, untracked: orphans.slice(0, 200), safeToDelete: safe, errors,
     };
+  }
+
+  // ── Safe to delete ──
+  // A finished download is safe to remove when Sonarr/Radarr recorded copying
+  // it into the library, it has left their queue, and every file they copied
+  // is still there. The library keeps its own copy; only the download and its
+  // seeding go. It frees space only when the library is on another disk
+  // (a same-disk import is a hard link).
+  type SafeItem = { hash: string; name: string; app: string; sizeGb: number; freesGb: number; savePath: string; importedTo: string[]; why: string };
+  async function safeToDelete(torrents: any[], cfg: any): Promise<SafeItem[]> {
+    const apps = [
+      { app: "Sonarr", cat: /sonarr|tv/i, url: cfg?.sonarrUrl, key: cfg?.sonarrApiKey },
+      { app: "Radarr", cat: /radarr|movie|film/i, url: cfg?.radarrUrl, key: cfg?.radarrApiKey },
+    ].filter((a) => a.url && a.key);
+    const out: SafeItem[] = [];
+    for (const a of apps) {
+      const queue = await arr(a.url, a.key, "queue?pageSize=2000", 60_000).catch(() => null);
+      if (!queue) continue;   // unknown queue: say nothing rather than guess
+      const queued = new Set((queue.records ?? []).map((q: any) => String(q.downloadId ?? "").toLowerCase()));
+      for (const t of torrents) {
+        if (t.progress < 1 || !a.cat.test(String(t.category ?? "")) || queued.has(String(t.hash).toLowerCase())) continue;
+        const hist = await arr(a.url, a.key, `history?downloadId=${String(t.hash).toUpperCase()}&pageSize=200`).catch(() => null);
+        const imported = [...new Set<string>((hist?.records ?? []).filter((r: any) => r.eventType === "downloadFolderImported")
+          .map((r: any) => String(r.data?.importedPath ?? "")).filter(Boolean))];
+        if (!imported.length) continue;
+        const present = await Promise.all(imported.map((p) => stat(p).then((s) => s.isFile() && s.size > 0, () => false)));
+        if (present.some((ok) => !ok)) continue;
+        const sameDisk = imported.every((p) => p.slice(0, 2).toLowerCase() === String(t.save_path ?? "").slice(0, 2).toLowerCase());
+        out.push({
+          hash: t.hash, name: t.name, app: a.app, sizeGb: gb(t.size) ?? 0, freesGb: sameDisk ? 0 : (gb(t.size) ?? 0), savePath: t.save_path,
+          importedTo: imported.slice(0, 5),
+          why: `${a.app} copied ${imported.length === 1 ? "it" : `its ${imported.length} files`} into the library and the ${imported.length === 1 ? "copy is" : "copies are"} there.`,
+        });
+      }
+    }
+    return out.sort((x, y) => y.freesGb - x.freesGb || y.sizeGb - x.sizeGb);
+  }
+
+  /** Removes downloads from qBittorrent (with their files) after checking each is still safe to delete. */
+  async function removeSafe(hashes: string[]): Promise<{ removed: string[]; freedGb: number }> {
+    const want = new Set(hashes.map((h) => String(h).toLowerCase()));
+    const [cfg, { list }] = await Promise.all([deps.loadArr().catch(() => null), qbtTorrents()]);
+    const safe = (await safeToDelete(list, cfg)).filter((s) => want.has(String(s.hash).toLowerCase()));
+    if (!safe.length) return { removed: [], freedGb: 0 };
+    const q = await deps.loadQbt().catch(() => null);
+    const cookie = q ? await deps.qbtLogin(q).catch(() => null) : null;
+    if (!q || cookie === null) return { removed: [], freedGb: 0 };
+    const r = await fetch(`${q.host}/api/v2/torrents/delete`, {
+      method: "POST", headers: { Referer: q.host, ...(cookie ? { Cookie: cookie } : {}) },
+      body: new URLSearchParams({ hashes: safe.map((s) => s.hash).join("|"), deleteFiles: "true" }), signal: AbortSignal.timeout(30_000),
+    }).catch(() => null);
+    if (!r?.ok) return { removed: [], freedGb: 0 };
+    cached = null;
+    const freedGb = Math.round(safe.reduce((n, s) => n + s.freesGb, 0) * 10) / 10;
+    deps.log("INFO", `Removed ${safe.length} download(s) already in the library (frees ${freedGb} GB): ${safe.map((s) => s.name).join("; ")}`);
+    return { removed: safe.map((s) => s.name), freedGb };
   }
 
   /** Read-only report; built at most once a minute. */
@@ -310,5 +368,5 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
     setInterval(() => void reconnectDrives().catch(() => {}), 5 * 60_000).unref?.();
   }
 
-  return { report, reconnectDrives, start };
+  return { report, reconnectDrives, start, removeSafe };
 }
