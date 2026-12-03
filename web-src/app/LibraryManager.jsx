@@ -80,7 +80,8 @@ export function LibraryManager() {
       const data = await api("/api/library/storage-summary");
       setSummary(data);
     } catch (err) {
-      console.error("Storage summary error:", err);
+      // Members are refused this admin-only summary (403): nothing to report.
+      if (err?.status !== 403) console.error("Storage summary error:", err);
     }
   }, []);
 
@@ -94,7 +95,7 @@ export function LibraryManager() {
       if (lRes?.locations) setLocations(lRes.locations);
       if (pRes?.policies) setPolicies(pRes.policies);
     } catch (err) {
-      console.error("Storage locations error:", err);
+      if (err?.status !== 403) console.error("Storage locations error:", err);
     }
   }, []);
 

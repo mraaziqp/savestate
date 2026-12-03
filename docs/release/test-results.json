@@ -1,0 +1,20 @@
+{
+  "windows-desktop": {
+    "version": "1.0.91",
+    "result": "pass",
+    "date": "2026-12-04",
+    "what": "upgraded over 1.0.90 on Windows 10, app opens, its launcher answers with SaveState Engine"
+  },
+  "windows-host": {
+    "version": "1.0.91",
+    "result": "pass",
+    "date": "2026-12-04",
+    "what": "fresh unattended install into an empty folder (Node, package and ffmpeg checked), serves r221 with 13 cores; reinstall kept its data; uninstall stopped and removed it"
+  },
+  "web": {
+    "version": "1.0.91",
+    "result": "pass",
+    "date": "2026-12-04",
+    "what": "8 screens at 7 widths (320-768 px) as a member and as the owner: nothing wider than the screen; no errors for the owner"
+  }
+}

@@ -1351,27 +1351,12 @@ for (const f of ["index.html", "manifest.webmanifest"]) {
   writeFileSync(file, html);
 }
 
-// 4a. Get the App: macOS and Linux offered a ".dmg installer" and an
-//     ".AppImage" that don't exist (the buttons stayed grey). Say what's true.
-{
-  const file = path.join(assets, find("AppDownloadPage-"));
-  let dl = readFileSync(file, "utf8");
-  const before = dl;
-  dl = patch(dl, "download page: mac and linux use the web app", 'note:"Use the web app (Install App)"',
-    '{id:"mac",label:"macOS",note:".dmg installer"},{id:"linux",label:"Linux",note:".AppImage"}',
-    '{id:"mac",label:"macOS",note:"Use the web app (Install App)"},{id:"linux",label:"Linux",note:"Use the web app (Install App)"}');
-  // Linux has SaveState for Linux now. The .sh installer opened as a text file
-  // on a laptop, so it's a .deb package (scripts/linux/build-deb.sh), served by
-  // /api/updates/check like the rest.
-  dl = patch(dl, "download page: linux .deb", 'note:".deb package: open it to install (Ubuntu, Debian, Mint)"',
-    '{id:"linux",label:"Linux",note:"Use the web app (Install App)"}',
-    '{id:"linux",label:"Linux",note:".deb package: open it to install (Ubuntu, Debian, Mint)"}');
-  // The PS Vita app (/api/downloads/vita) had no button here.
-  dl = patch(dl, "download page: PS Vita", "PS Vita (VPK)",
-    'children:"Not published yet"})})]})]})]})]})})})};export{S as AppDownloadPage};',
-    'children:"Not published yet"})})]}),(0,e.jsxs)("a",{href:"/api/downloads/vita",download:"SaveState.vpk",className:"flex items-center gap-3 rounded-2xl border p-4 transition-all border-white/10 bg-white/[0.03] hover:border-emerald-400/50 hover:bg-emerald-500/10 cursor-pointer",children:[(0,e.jsx)(o,{className:"w-5 h-5 text-nexus-accent flex-none"}),(0,e.jsxs)("div",{className:"flex-1 min-w-0",children:[(0,e.jsx)("p",{className:"text-sm font-black text-white",children:"PS Vita (VPK)"}),(0,e.jsx)("p",{className:"text-[10px] text-white/40",children:"For a Vita with HENkaku or Ensō: copy the VPK to the Vita and install it with VitaShell"})]}),(0,e.jsx)("p",{className:"text-[10px] font-bold flex-none text-emerald-400",children:"VPK"})]})]})]})]})})})};export{S as AppDownloadPage};');
-  if (dl !== before) writeFileSync(file, dl);
-}
+// 4a. Get the App: the pop-up behind "Install App" is now the download
+//     centre (DownloadCentre.jsx), which reads the release manifest
+//     (/api/downloads/manifest) instead of hard-coded labels, and shows a
+//     download only for a package the release check verified. The chunk
+//     becomes a re-export, like AuthForm, so its importers need no change.
+writeFileSync(path.join(assets, find("AppDownloadPage-")), `export{DownloadCentre as AppDownloadPage}from${APP};\n`);
 
 // 4a1. Games tab cards (LocalLibraryPanel): Play fetched the whole game into
 //      the browser's memory and opened the browser player, for every console.

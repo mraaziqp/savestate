@@ -23,6 +23,7 @@ export { SetupGuide as EmulationTab } from "./SetupGuide.jsx";
 export { DrivesPage } from "./Drives.jsx";
 export { MyDrives } from "./MyDrives.jsx";
 export { PhoneBackup } from "./PhoneBackup.jsx";
+export { DownloadCentre } from "./DownloadCentre.jsx";
 export { Household, ProfileLayer } from "./Household.jsx";
 export { DownloaderSetup } from "./Downloader.jsx";
 export { MediaUploader } from "./MediaUpload.jsx";

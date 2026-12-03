@@ -30671,6 +30671,25 @@ Format as JSON:
     return best;
   }
 
+  // The release manifest (scripts/release/release.mjs writes it after checking
+  // every package). Public, like the downloads themselves. An item whose file
+  // has gone missing is reported as not built rather than offered.
+  app.get('/api/downloads/manifest', async (_req, res) => {
+    const dir = path.join(process.cwd(), 'releases', 'updates');
+    try {
+      const m = JSON.parse(await readFile(path.join(dir, 'release-manifest.json'), 'utf8'));
+      for (const it of m.items ?? []) {
+        if (!it.file) continue;
+        const ok = await fsAccess(path.join(dir, path.basename(String(it.file)))).then(() => true, () => false);
+        if (!ok) { it.status = 'not-built'; delete it.url; }
+      }
+      res.setHeader('Cache-Control', 'no-cache');
+      return res.json(m);
+    } catch {
+      return res.status(404).json({ error: 'No release manifest on this host yet' });
+    }
+  });
+
   // Public APK info endpoint (no auth required)
   app.get('/api/downloads/apk-info', async (_req, res) => {
     const apk = await findLatestApk();
