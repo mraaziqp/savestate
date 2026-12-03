@@ -102,15 +102,51 @@ Say 'watchdog up'
 # rescans by itself once the path is back. At most one attempt every 5 minutes.
 $libraryMisses = 0
 $driveRestartedAt = [datetime]::MinValue
+# A server that is running but no longer answers is restarted. On 2026-12-03
+# it froze waiting on a disk at 22:56 and stayed frozen for 50 minutes: the
+# process never exited, so the loop above never noticed. Checked every 30 s
+# once the server has been up 3 minutes; 4 misses in a row (about 2 minutes)
+# restart it.
+$healthMisses = 0
+$healthCheckedAt = [datetime]::MinValue
+function Test-ServerAnswers {
+  if (((Get-Date) - $script:healthCheckedAt).TotalSeconds -lt 30) { return }
+  $script:healthCheckedAt = Get-Date
+  $p = $procs['server']
+  if (-not $p -or $p.HasExited -or ((Get-Date) - $p.StartTime).TotalMinutes -lt 3) { $script:healthMisses = 0; return }
+  $ok = $false
+  try { $ok = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri $(if ($cfg.healthUrl) { $cfg.healthUrl } else { 'http://127.0.0.1:3000/api/health' })).StatusCode -eq 200 } catch { }
+  if ($ok) { $script:healthMisses = 0; return }
+  $script:healthMisses++
+  Say "server did not answer its health check ($($script:healthMisses) of 4)"
+  if ($script:healthMisses -ge 4) {
+    Say "server stopped answering for about 2 minutes - restarting it (pid $($p.Id))"
+    try { $p.Kill() } catch { }
+    $script:healthMisses = 0
+  }
+}
+
+# Test-Path on a cloud drive can hang for minutes; the watchdog must not hang
+# with it (2026-12-03). The check runs in a background job with a time limit.
+function Test-PathWithin([string]$path, [int]$seconds) {
+  $job = Start-Job -ScriptBlock { param($x) Test-Path -LiteralPath $x } -ArgumentList $path
+  try {
+    if (Wait-Job $job -Timeout $seconds) { return [bool](Receive-Job $job) }
+    return $false
+  } finally { Remove-Job $job -Force -ErrorAction SilentlyContinue }
+}
+$libraryCheckedAt = [datetime]::MinValue
 function Repair-LibraryMount {
   if (-not $cfg.waitForPath) { return }
-  if (Test-Path -LiteralPath $cfg.waitForPath) {
-    if ($script:libraryMisses -ge 3) { Say "library path is back: $($cfg.waitForPath)" }
+  if (((Get-Date) - $script:libraryCheckedAt).TotalSeconds -lt 60) { return }
+  $script:libraryCheckedAt = Get-Date
+  if (Test-PathWithin $cfg.waitForPath 10) {
+    if ($script:libraryMisses -ge 2) { Say "library path is back: $($cfg.waitForPath)" }
     $script:libraryMisses = 0
     return
   }
   $script:libraryMisses++
-  if ($script:libraryMisses -ne 3 -and ($script:libraryMisses % 30) -ne 0) { return }
+  if ($script:libraryMisses -ne 2 -and ($script:libraryMisses % 5) -ne 0) { return }
   if (((Get-Date) - $script:driveRestartedAt).TotalMinutes -lt 5) { return }
   $driveDir = Join-Path $env:ProgramFiles 'Google\Drive File Stream'
   $exe = Get-ChildItem $driveDir -Directory -ErrorAction SilentlyContinue |
@@ -155,5 +191,6 @@ while ($true) {
     if ($p -and -not $p.HasExited -and ((Get-Date) - $p.StartTime).TotalMinutes -gt 10) { $backoff[$k] = 0 }
   }
   Repair-LibraryMount
+  Test-ServerAnswers
   Start-Sleep -Seconds 10
 }
