@@ -13,6 +13,107 @@ const GUIDE = [
   ["Connect SaveState", "Press \"Find on this PC\" below. SaveState reads Sonarr and Radarr's settings itself, sets a 5-seeder minimum so dead torrents are skipped, and replaces downloads that stall."],
 ];
 
+// Fix My Library: which series and films are incomplete and why, in plain
+// words (GET /api/admin/library-health, read-only). Nothing here deletes or
+// moves anything; the one button reconnects network drives Windows dropped.
+const KIND_PILL = { storage: "bad", disk: "bad", import: "warn", stalled: "warn", space: "warn", "too-many": "warn", "not-found": "", waiting: "", downloading: "acc" };
+const KIND_LABEL = { storage: "Can't reach its folder", disk: "Download disk full", import: "Not added to library", stalled: "Stuck", space: "Disk too full to search", "too-many": "Too many missing", "not-found": "Not found online yet", waiting: "Waiting", downloading: "Downloading" };
+
+export function LibraryHealth() {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const load = useCallback(async (fresh) => {
+    setErr(null);
+    try { setData(await api(`/api/admin/library-health${fresh ? "?fresh=1" : ""}`)); } catch (e) { setErr(e.message); }
+  }, []);
+  useEffect(() => { load(false); }, [load]);
+  const reconnect = async () => {
+    setBusy(true); setMsg(null);
+    try { const r = await api("/api/admin/library-health/reconnect", { method: "POST" }); setMsg(r.fixed.length ? `Reconnected ${r.fixed.join(", ")}. Sonarr and Radarr are trying their imports again.` : "No network drive needed reconnecting, or it could not be reached (is the NAS on?)."); await load(true); }
+    catch (e) { setMsg(e.message); } finally { setBusy(false); }
+  };
+  const s = data?.summary;
+  const problems = (s?.storageProblems ?? 0) + (data?.series ?? []).filter((x) => ["storage", "disk", "import"].includes(x.kind)).length;
+  const badDrives = (data?.networkDrives ?? []).filter((d) => !/^OK$/i.test(d.status));
+  return (
+    <div className="nxa-card" style={{ marginBottom: 16 }}>
+      <div className="nxa-card-head" style={{ marginBottom: open ? 12 : 0 }}>
+        <div>
+          <h3 style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}><Icon name="check" /> Fix my library
+            {!data && !err && <span className="nxa-pill"><Icon name="spinner" size={11} /> Checking…</span>}
+            {s && (problems ? <span className="nxa-pill bad">{problems} to fix</span> : s.seriesIncomplete || s.filmsMissing ? <span className="nxa-pill acc">{s.episodesMissing} episodes and {s.filmsMissing} films on the way</span> : <span className="nxa-pill ok">Library complete</span>)}</h3>
+          <p className="nxa-sub" style={{ margin: 0 }}>Every series and film that is still incomplete, why, and what fixes it. This only looks: nothing is deleted or moved.</p>
+        </div>
+        <div className="nxa-row nxa-wrap">
+          {badDrives.length > 0 && <button className="nxa-btn sm primary" disabled={busy} onClick={reconnect}>{busy ? <Icon name="spinner" /> : <Icon name="bolt" />} Reconnect {badDrives.map((d) => d.letter).join(", ")}</button>}
+          <button className="nxa-btn sm" onClick={() => load(true)}><Icon name="refresh" /> Check again</button>
+          <button className="nxa-btn sm" onClick={() => setOpen((v) => !v)}>{open ? "Hide" : "Show"}</button>
+        </div>
+      </div>
+      {err && <Note kind="bad">{err}</Note>}
+      {msg && <Note kind="ok">{msg}</Note>}
+      {open && data && (
+        <div style={{ display: "grid", gap: 14 }}>
+          <div>
+            <b style={{ fontSize: 13 }}>Disks and folders</b>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 4, fontSize: 12.5 }}>
+              {data.storage.map((p) => (
+                <li key={p.role + p.path}><span className={`nxa-pill ${p.problem ? (p.reachable ? "warn" : "bad") : "ok"}`} style={{ marginRight: 6 }}>{p.reachable ? `${p.freeGb} GB free` : "Not reachable"}</span>
+                  {p.role}: <code>{p.path}</code>{p.problem ? ` · ${p.problem}` : ""}</li>
+              ))}
+            </ul>
+          </div>
+          {data.series.length > 0 && (
+            <div style={{ overflowX: "auto" }}>
+              <b style={{ fontSize: 13 }}>Series with episodes missing ({data.series.length})</b>
+              <table className="nxa-table" style={{ marginTop: 6 }}>
+                <thead><tr><th>Series</th><th className="c">Have</th><th>Why</th><th>What fixes it</th></tr></thead>
+                <tbody>{data.series.map((x) => (
+                  <tr key={x.id}>
+                    <td><b>{x.title}</b><div className="nxa-faint" style={{ fontSize: 11.5 }}>{Object.entries(x.missingBySeason).map(([n, c]) => `S${n}: ${c} missing`).join(" · ")}</div></td>
+                    <td className="c">{x.have}/{x.total}</td>
+                    <td><span className={`nxa-pill ${KIND_PILL[x.kind] ?? ""}`} style={{ marginBottom: 4 }}>{KIND_LABEL[x.kind] ?? x.kind}</span><div style={{ fontSize: 12.5 }}>{x.why}</div></td>
+                    <td style={{ fontSize: 12.5 }}>{x.fix}</td>
+                  </tr>))}</tbody>
+              </table>
+            </div>
+          )}
+          {data.films.length > 0 && (
+            <div>
+              <b style={{ fontSize: 13 }}>Films not in the library yet ({data.films.length})</b>
+              <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 12.5, display: "grid", gap: 3 }}>
+                {data.films.slice(0, 40).map((f) => <li key={f.id}><b>{f.title}</b>: {f.why}</li>)}
+              </ul>
+            </div>
+          )}
+          {data.notImported.length > 0 && (
+            <div>
+              <b style={{ fontSize: 13 }}>Finished downloads not added to the library ({data.notImported.length})</b>
+              <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 12.5, display: "grid", gap: 3 }}>
+                {data.notImported.slice(0, 40).map((n) => <li key={n.hash}>{n.name} ({n.sizeGb} GB, {n.app}): {n.reason}</li>)}
+              </ul>
+            </div>
+          )}
+          {data.untracked.length > 0 && (
+            <div>
+              <b style={{ fontSize: 13 }}>Files in the download folders that no download owns ({data.summary.untrackedGb} GB)</b>
+              <p className="nxa-faint" style={{ margin: "2px 0 6px", fontSize: 12 }}>Usually left behind by downloads that were removed. Check them before deleting anything by hand.</p>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, display: "grid", gap: 3 }}>
+                {data.untracked.slice(0, 30).map((o) => <li key={o.path}><code>{o.path}</code> · {o.sizeGb} GB{o.modified ? ` · ${o.modified}` : ""}</li>)}
+              </ul>
+            </div>
+          )}
+          {data.errors.length > 0 && <Note kind="bad">{data.errors.join(" · ")}</Note>}
+          <p className="nxa-faint" style={{ margin: 0, fontSize: 11.5 }}>Checked {new Date(data.at).toLocaleString()}.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Problems({ list }) {
   if (!list?.length) return <p className="nxa-faint" style={{ margin: "6px 0 0", fontSize: 12.5 }}><Icon name="check" size={13} /> No problems</p>;
   return (
@@ -132,6 +233,7 @@ export function DownloaderSetup() {
 
   return (
     <div className="nxa" style={{ marginBottom: 20 }}>
+      <LibraryHealth />
       <div className="nxa-card">
         <div className="nxa-card-head" style={{ marginBottom: open ? 12 : 0 }}>
           <div>

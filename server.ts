@@ -45,6 +45,7 @@ import { createServing } from "./server/serving.ts";
 import { createPauseAll } from "./server/pause-all.ts";
 import { createModelServer } from "./server/model-server.ts";
 import { watchFlareSolverr } from "./server/flaresolverr-watch.ts";
+import { createLibraryHealth } from "./server/library-health.ts";
 import { registerLibraryManagerApi } from "./server/library-manager.ts";
 import { registerRemoteControl } from "./server/remote-control.ts";
 import { getBackupCentre } from "./server/backup-centre.ts";
@@ -6362,6 +6363,24 @@ async function startServer() {
     loadQbt: () => loadQbtConfig(), qbtLogin: (cfg) => qbtLogin(cfg),
     log: (level, msg) => log(level, msg, "downloads"),
   }).register(app);
+
+  // Fix My Library: why series and films are still incomplete, read-only, plus
+  // reconnecting network drives Windows left "Unavailable" (server/library-health.ts).
+  const libraryHealth = createLibraryHealth({
+    persistDir: PERSIST_DIR,
+    loadArr: () => loadArrConfig(), loadQbt: () => loadQbtConfig(), qbtLogin: (cfg) => qbtLogin(cfg),
+    log: (level, msg) => log(level, msg, "downloads"),
+    hold: () => holdBackground(),
+  });
+  libraryHealth.start();
+  app.get("/api/admin/library-health", async (req, res) => {
+    try { return res.json(await libraryHealth.report(req.query.fresh === "1")); }
+    catch (e: any) { return res.status(500).json({ error: e?.message ?? String(e) }); }
+  });
+  app.post("/api/admin/library-health/reconnect", async (_req, res) => {
+    const fixed = await libraryHealth.reconnectDrives().catch(() => [] as string[]);
+    return res.json({ fixed });
+  });
 
   // The AI model server (Ollama), held off by pause all and during games.
   const modelServer = createModelServer({

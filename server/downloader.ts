@@ -343,7 +343,8 @@ export function createDownloader(deps: DownloaderDeps) {
     const made = await arrSend(app, "POST", "qualityprofile", { ...rest, name, upgradeAllowed: true, items: base.items.map(open), formatItems }).catch((e) => { deps.log("WARN", `Fallback profile not made: ${e.message}`); return null; });
     return made?.id ?? null;
   }
-  const qualityOnly = (why: string, anime = false) => why.split("; ").filter(Boolean).every((w) => /not wanted in profile|larger than maximum|smaller than minimum|is not an upgrade|does not meet the cutoff/i.test(w) || (anime && /Non-English/i.test(w)));
+  const tooLittleRoom = (n: number, free: number) => `found ${n} well-seeded cop${n === 1 ? "y" : "ies"}, but too little room on the disk (${Number.isFinite(free) ? Math.round(free / 1024 ** 3) : "?"} GB free; ${KEEP_FREE_BYTES / 1024 ** 3} GB is kept free)`;
+  const qualityOnly =(why: string, anime = false) => why.split("; ").filter(Boolean).every((w) => /not wanted in profile|larger than maximum|smaller than minimum|is not an upgrade|does not meet the cutoff/i.test(w) || (anime && /Non-English/i.test(w)));
   const topReason = (whys: string[]) => {
     const n = new Map<string, number>();
     for (const w of whys) for (const x of w.split("; ").filter(Boolean)) { const k = x.replace(/\d+(\.\d+)?/g, "N"); n.set(k, (n.get(k) ?? 0) + 1); }
@@ -407,7 +408,7 @@ export function createDownloader(deps: DownloaderDeps) {
             const t = norm(title);
             const seasonRe = one ? new RegExp(`\\bs0?${season}e0?${one.episodeNumber}\\b`, "i") : new RegExp(`\\b(s0?${season}(?!\\s?e\\d)|season\\s?0?${season})\\b`, "i");
             const otherSeason = /\bs(\d{1,2})\b|season\s?(\d{1,2})\b/gi;
-            const candidates = [...seen.values()].filter((r) => {
+            const matched = [...seen.values()].filter((r) => {
               const n = norm(r.title);
               // Anime release names often carry a fansub tag first ("[SubsPlease] Baki - 01") and no season.
               const bare = norm(r.title.replace(/^\s*\[[^\]]*\]\s*/, ""));
@@ -416,8 +417,11 @@ export function createDownloader(deps: DownloaderDeps) {
               // A pack of several seasons, or of another season, is not this one.
               const seasons = new Set([...r.title.replace(/[._]/g, " ").matchAll(otherSeason)].map((m) => Number(m[1] ?? m[2])));
               return seasons.size <= 1;
-            }).filter((r) => (Number(r.size) || 0) < freeFor(s.path) - KEEP_FREE_BYTES).sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0));
-            let result = candidates.length ? "nothing approved" : "no well-seeded copy found (or not enough disk space)";
+            });
+            const candidates = matched.filter((r) => (Number(r.size) || 0) < freeFor(s.path) - KEEP_FREE_BYTES).sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0));
+            // Say which it was: none online, or copies left out for disk room (2026-12-03: every
+            // series on F: read "no well-seeded copy" while F: had 38 GB free and 50 are kept).
+            let result = candidates.length ? "nothing approved" : matched.length ? tooLittleRoom(matched.length, freeFor(s.path)) : "no well-seeded copy found";
             const whys: string[] = [];
             const tryPush = async () => {
               for (const c of candidates.slice(0, 4)) {
@@ -480,7 +484,8 @@ export function createDownloader(deps: DownloaderDeps) {
             .filter((x): x is string => !!x && /[a-z]/i.test(x)).map((x) => x.trim()))].slice(0, 4);
           const ts = names.map(norm).filter(Boolean);
           const anime = (m.genres ?? []).some((g: string) => /anim/i.test(g)) && /^ja/i.test(m.originalLanguage?.name ?? m.originalLanguage ?? "");
-          const pick = () => [...seen.values()].filter((r) => (r.seeders ?? 0) >= MIN_SEEDERS && ts.some((t) => norm(r.title.replace(/^\s*\[[^\]]*\]\s*/, "")).startsWith(t + " ")) && r.title.includes(String(m.year)) && (Number(r.size) || 0) < freeFor(m.path ?? "") - KEEP_FREE_BYTES)
+          const found = () => [...seen.values()].filter((r) => (r.seeders ?? 0) >= MIN_SEEDERS && ts.some((t) => norm(r.title.replace(/^\s*\[[^\]]*\]\s*/, "")).startsWith(t + " ")) && r.title.includes(String(m.year)));
+          const pick = () => found().filter((r) => (Number(r.size) || 0) < freeFor(m.path ?? "") - KEEP_FREE_BYTES)
             .sort((a, b) => (b.seeders ?? 0) - (a.seeders ?? 0));
           for (const n of names) {
             for (const q of [`${n} ${m.year}`, `${n} (${m.year})`]) { for (const r of await prowlarrSearch(prowlarr, q, anime ? "2000,5070" : "2000")) seen.set(r.guid ?? r.title, r); await pause(1500); }
@@ -490,7 +495,7 @@ export function createDownloader(deps: DownloaderDeps) {
           // Adult Swim) ... TV Short"), where Radarr never looks.
           if (!pick().length) { for (const r of await prowlarrSearch(prowlarr, `${m.title} ${m.year}`, "5000")) seen.set(r.guid ?? r.title, r); await pause(1500); }
           const candidates = pick();
-          let result = candidates.length ? "nothing approved" : "no well-seeded copy found (or not enough disk space)";
+          let result = candidates.length ? "nothing approved" : found().length ? tooLittleRoom(found().length, freeFor(m.path ?? "")) : "no well-seeded copy found";
           const whys: string[] = [];
           const tryPush = async () => {
             for (const c of candidates.slice(0, 4)) {
