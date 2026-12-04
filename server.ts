@@ -31087,6 +31087,7 @@ Format as JSON:
       : [process.env.NEXUS_PHONE_BACKUP_DIR?.trim() || path.join(os.homedir(), "nexus-phone-backup")],
     callerOf: (req) => access.callerOf(req),
     log: (level, msg) => log(level as any, msg, "phone"),
+    ffmpeg: () => getFfmpegPath(),
   });
   // ── What to Watch / Discover ───────────────────────────────────────────
   registerWatch(app, {

@@ -78,13 +78,166 @@ async function sendPiece(id, i, blob) {
   if (!r.ok) { const d = await r.json().catch(() => null); throw Object.assign(new Error(d?.error ?? `Piece ${i} failed (${r.status})`), { status: r.status, data: d }); }
 }
 
+
+// ── Look ──
+const thumbUrl = (p, big) => `/api/phone/mine/thumb?path=${encodeURIComponent(p)}${big ? "&size=l" : ""}&token=${encodeURIComponent(token())}`;
+const binThumbUrl = (id) => `/api/phone/mine/thumb?bin=${encodeURIComponent(id)}&token=${encodeURIComponent(token())}`;
+const browserShows = (name) => /\.(jpe?g|png|gif|webp|avif)$/i.test(name);
+const PB_CSS = `
+.pb-hero{background:linear-gradient(135deg,rgba(168,85,247,.22),rgba(34,211,238,.12));border:1px solid rgba(168,85,247,.28)}
+.pb-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:28px 16px;border:2px dashed rgba(255,255,255,.2);border-radius:16px;cursor:pointer;transition:background .15s,border-color .15s;background:rgba(255,255,255,.03)}
+.pb-drop:hover,.pb-drop.over{border-color:var(--hot);background:rgba(168,85,247,.10)}
+.pb-drop b{font-size:17px}
+.pb-stats{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.pb-stat{background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-width:88px}
+.pb-stat b{display:block;font-size:17px}.pb-stat span{font-size:12px;color:var(--dim)}
+.pb-meter{height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:4px}.pb-meter i{display:block;height:100%;background:linear-gradient(90deg,var(--hot),var(--acc))}
+.pb-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.pb-chip{border:1px solid var(--line);background:transparent;color:var(--dim);border-radius:99px;padding:6px 12px;font-size:13px;cursor:pointer}
+.pb-chip.on{background:var(--hot);border-color:var(--hot);color:#fff}
+.pb-month{position:sticky;top:0;z-index:2;background:rgba(14,15,29,.92);backdrop-filter:blur(6px);padding:10px 6px 6px 0;display:flex;justify-content:space-between;font-size:14px}
+.pb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:4px;margin-bottom:8px}
+@media(max-width:480px){.pb-grid{grid-template-columns:repeat(3,1fr);gap:3px}}
+.pb-tile{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:rgba(255,255,255,.05);border:0;padding:0;cursor:pointer;color:inherit;display:grid;place-items:center}
+.pb-tile img{width:100%;height:100%;object-fit:cover;display:block}
+.pb-tile .pb-badge{position:absolute;left:5px;bottom:5px;background:rgba(0,0,0,.6);border-radius:99px;padding:2px 6px;font-size:11px;display:flex;gap:3px;align-items:center;color:#fff}
+.pb-tile .pb-ok{position:absolute;right:5px;bottom:5px;background:rgba(0,0,0,.6);border-radius:99px;padding:2px;color:var(--ok);display:flex}
+.pb-tile .pb-tick{position:absolute;right:6px;top:6px;width:22px;height:22px;border-radius:99px;border:2px solid #fff;background:rgba(0,0,0,.35);display:grid;place-items:center;color:#fff}
+.pb-tile.sel{outline:3px solid var(--hot);outline-offset:-3px}.pb-tile.sel .pb-tick{background:var(--hot);border-color:var(--hot)}
+.pb-tile .pb-name{font-size:11px;padding:6px;text-align:center;word-break:break-all;color:var(--dim)}
+.pb-bar{position:sticky;bottom:8px;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:rgba(20,22,40,.96);border:1px solid rgba(168,85,247,.4);border-radius:14px;padding:10px 12px;margin-top:10px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.pb-view{position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;flex-direction:column;color:#fff}
+.pb-view-top,.pb-view-bottom{display:flex;align-items:center;gap:8px;padding:10px 12px;flex-wrap:wrap}
+.pb-view-top{justify-content:space-between}.pb-view-bottom{justify-content:center}
+.pb-view-main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;touch-action:pan-y}
+.pb-view-main img,.pb-view-main video{max-width:100%;max-height:100%;object-fit:contain}
+.pb-nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.12);border:0;color:#fff;width:44px;height:44px;border-radius:99px;display:grid;place-items:center;cursor:pointer}
+.pb-nav:hover{background:rgba(255,255,255,.22)}
+.pb-iconbtn{background:rgba(255,255,255,.1);border:0;color:#fff;border-radius:10px;padding:9px 12px;display:inline-flex;gap:6px;align-items:center;cursor:pointer;font-size:14px}
+.pb-iconbtn:hover{background:rgba(255,255,255,.2)}.pb-iconbtn.danger{color:#fda4af}
+.pb-view input{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:10px;padding:9px 10px;font-size:15px;min-width:0;width:min(420px,70vw)}
+`;
+function usePbStyles() {
+  useEffect(() => {
+    if (document.getElementById("pb-css")) return;
+    const el = document.createElement("style"); el.id = "pb-css"; el.textContent = PB_CSS; document.head.appendChild(el);
+  }, []);
+}
+const EXTRA = {
+  play: "M8 5l11 7-11 7z",
+  left: "M15 5l-7 7 7 7",
+  right: "M9 5l7 7-7 7",
+  image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
+  upload: "M12 16V4M6 9l6-6 6 6M5 20h14",
+  restore: "M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5",
+  select: "M5 12.5l4.5 4.5L19 7M3 3h18v18H3z",
+};
+function Ico({ name, size = 16 }) {
+  if (!EXTRA[name]) return <Icon name={name} size={size} />;
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={EXTRA[name]} /></svg>;
+}
+
+function Thumb({ f, thumbs, bin }) {
+  const [bad, setBad] = useState(false);
+  const src = bin ? (thumbs ? binThumbUrl(f.id) : null)
+    : thumbs ? thumbUrl(f.path) : f.kind === "photo" && browserShows(f.name) ? fileUrl(f.path) : null;
+  if (!src || bad) return <span className="pb-name"><Ico name={f.kind === "video" ? "film" : "image"} size={22} /><br />{f.name}</span>;
+  return <img src={src} alt={f.name} loading="lazy" decoding="async" onError={() => setBad(true)} />;
+}
+
+const dateOf = (f) => new Date(f.mtime || f.at || Date.now()).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+function Viewer({ list, index, thumbs, onIndex, onClose, onRename, onDelete }) {
+  const f = list[index];
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [playErr, setPlayErr] = useState(false);
+  const touch = useRef(null);
+  const box = useRef(null);
+  // Anything above the viewer that makes its own layer (a transform, a
+  // filter, a z-index) would keep the app's menu bar on top of it: those are
+  // switched off while it is open and put back after.
+  useEffect(() => {
+    const undo = [];
+    for (let el = box.current?.parentElement; el && el !== document.body; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      if (cs.transform !== "none" || cs.filter !== "none" || cs.backdropFilter !== "none" || cs.zIndex !== "auto" || cs.willChange !== "auto" || cs.contain !== "none") {
+        undo.push([el, el.style.cssText]);
+        el.style.transform = "none"; el.style.filter = "none"; el.style.backdropFilter = "none"; el.style.zIndex = "2147482999"; el.style.willChange = "auto"; el.style.contain = "none";
+      }
+    }
+    return () => { for (const [el, css] of undo) el.style.cssText = css; };
+  }, []);
+  const go = useCallback((d) => { const n = index + d; if (n >= 0 && n < list.length) onIndex(n); }, [index, list.length, onIndex]);
+  useEffect(() => { setRenaming(false); setPlayErr(false); }, [index]);
+  useEffect(() => {
+    const k = (e) => {
+      if (renaming) { if (e.key === "Escape") setRenaming(false); return; }
+      if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); else if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", k);
+    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", k); document.body.style.overflow = prev; };
+  }, [go, onClose, renaming]);
+  if (!f) return null;
+  const stem = f.name.replace(/\.[^.]+$/, "");
+  const save = async () => { setBusy(true); try { await onRename(f, name); setRenaming(false); } finally { setBusy(false); } };
+  return (
+    <div ref={box} className="pb-view" role="dialog" aria-modal="true" aria-label={f.name}>
+      <div className="pb-view-top">
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</div>
+          <div style={{ fontSize: 12, opacity: .7 }}>{dateOf(f)} · {size(f.size)}{f.verified ? " · saved and checked" : ""} · {index + 1} of {list.length}</div>
+        </div>
+        <button className="pb-iconbtn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
+      </div>
+      <div className="pb-view-main"
+        onTouchStart={(e) => { touch.current = e.touches[0].clientX; }}
+        onTouchEnd={(e) => { const s = touch.current; touch.current = null; if (s == null) return; const dx = e.changedTouches[0].clientX - s; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); }}>
+        {f.kind === "video"
+          ? (playErr
+            ? <div style={{ textAlign: "center", padding: 20 }}><Ico name="film" size={40} /><p>This video can't play in this browser.<br />Download it to watch, or open it on your phone.</p></div>
+            : <video key={f.path} src={fileUrl(f.path)} controls playsInline autoPlay poster={thumbs ? thumbUrl(f.path, true) : undefined} onError={() => setPlayErr(true)} />)
+          : <img key={f.path} src={thumbs ? thumbUrl(f.path, true) : fileUrl(f.path)} alt={f.name} />}
+        {index > 0 && <button className="pb-nav" style={{ left: 10 }} onClick={() => go(-1)} aria-label="Previous"><Ico name="left" /></button>}
+        {index < list.length - 1 && <button className="pb-nav" style={{ right: 10 }} onClick={() => go(1)} aria-label="Next"><Ico name="right" /></button>}
+      </div>
+      <div className="pb-view-bottom">
+        {renaming ? (
+          <>
+            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); }} aria-label="New name" />
+            <button className="pb-iconbtn" disabled={busy || !name.trim()} onClick={save}>{busy ? <Icon name="spinner" /> : <Icon name="check" />} Save</button>
+            <button className="pb-iconbtn" onClick={() => setRenaming(false)}>Cancel</button>
+          </>
+        ) : (
+          <>
+            <a className="pb-iconbtn" href={fileUrl(f.path, true)} download={f.name} style={{ textDecoration: "none" }}><Icon name="down" /> Download</a>
+            <button className="pb-iconbtn" onClick={() => { setName(stem); setRenaming(true); }}><Icon name="edit" /> Rename</button>
+            <button className="pb-iconbtn danger" onClick={() => onDelete([f])}><Icon name="trash" /> Delete</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function PhoneBackup() {
   useStyles();
+  usePbStyles();
   const [mine, setMine] = useState(null);
   const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
   const [run, setRun] = useState(null);     // { total, done, bytes, sentBytes, current, note }
   const [results, setResults] = useState([]); // { name, size, state: saved|already|failed, why }
-  const [open, setOpen] = useState(null);
+  const [filter, setFilter] = useState("all");
+  const [selecting, setSelecting] = useState(false);
+  const [sel, setSel] = useState(() => new Set());
+  const [view, setView] = useState(null);   // index into `shown`
+  const [show, setShow] = useState(240);
+  const [binOpen, setBinOpen] = useState(false);
+  const [over, setOver] = useState(false);
+  const [working, setWorking] = useState(false);
   const stop = useRef(false);
   const pick = useRef(null);
 
@@ -95,10 +248,10 @@ export function PhoneBackup() {
   useEffect(() => { load(); }, [load]);
 
   const backup = async (list) => {
-    const files = Array.from(list ?? []);
-    if (!files.length) return;
+    const files = Array.from(list ?? []).filter((f) => /^(image|video)\//.test(f.type) || /\.(heic|heif|mov|mp4|m4v|jpe?g|png|gif|webp|dng|3gp|webm|avif)$/i.test(f.name));
+    if (!files.length) { setErr("Choose photos or videos."); return; }
     stop.current = false;
-    setResults([]); setErr("");
+    setResults([]); setErr(""); setMsg("");
     let lock = null;
     try { lock = await navigator.wakeLock?.request("screen"); } catch { /* not offered: fine */ }
     const totalBytes = files.reduce((n, f) => n + f.size, 0);
@@ -135,43 +288,97 @@ export function PhoneBackup() {
     load(true);
   };
 
-  const safeCount = results.filter((r) => r.state !== "failed").length;
-  const failed = results.filter((r) => r.state === "failed");
+  const files = mine?.files ?? [];
+  const counts = useMemo(() => ({ all: files.length, photo: files.filter((f) => f.kind === "photo").length, video: files.filter((f) => f.kind === "video").length }), [files]);
+  const shown = useMemo(() => filter === "all" ? files : files.filter((f) => f.kind === filter), [files, filter]);
   const months = useMemo(() => {
     const m = new Map();
-    for (const f of mine?.files ?? []) m.set(f.month, [...(m.get(f.month) ?? []), f]);
+    shown.slice(0, show).forEach((f, i) => m.set(f.month, [...(m.get(f.month) ?? []), [f, i]]));
     return [...m.entries()];
-  }, [mine]);
+  }, [shown, show]);
+  const used = mine?.bytes ?? 0;
+  const room = mine?.roomBytes ?? 0;
+
+  const toggle = (p) => setSel((s) => { const n = new Set(s); n.has(p) ? n.delete(p) : n.add(p); return n; });
+  const endSelect = () => { setSelecting(false); setSel(new Set()); };
+
+  const remove = async (list) => {
+    if (!list.length) return;
+    const one = list.length === 1;
+    if (!window.confirm(`Delete ${one ? `"${list[0].name}"` : `${list.length} items`}?\n\n${one ? "It goes" : "They go"} to Recently deleted, where you can put ${one ? "it" : "them"} back for 30 days.`)) return;
+    setWorking(true);
+    try {
+      const r = await api("/api/phone/mine/delete", { method: "POST", body: { paths: list.map((f) => f.path) } });
+      setMsg(`${r.moved} moved to Recently deleted.`);
+      endSelect(); setView(null);
+      await load(true);
+    } catch (e) { setErr(e.message); } finally { setWorking(false); }
+  };
+  const renameOne = async (f, name) => {
+    try {
+      const r = await api("/api/phone/mine/rename", { method: "POST", body: { path: f.path, name } });
+      await load(true);
+      setMsg(`Renamed to ${r.name}.`);
+    } catch (e) { setErr(e.message); throw e; }
+  };
+  const downloadMany = async (list) => {
+    for (const f of list) {
+      const a = document.createElement("a"); a.href = fileUrl(f.path, true); a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+      await wait(700);
+    }
+  };
+  const binAct = async (url, body, done) => {
+    setWorking(true);
+    try { const r = await api(url, { method: "POST", body }); setMsg(done(r)); await load(true); }
+    catch (e) { setErr(e.message); } finally { setWorking(false); }
+  };
+
+  const safeCount = results.filter((r) => r.state !== "failed").length;
+  const failed = results.filter((r) => r.state === "failed");
   const pct = run && run.bytes ? Math.min(100, (run.sentBytes / run.bytes) * 100) : 0;
+  const bin = mine?.bin ?? [];
+  const selected = shown.filter((f) => sel.has(f.path));
 
   return (
-    <div className="nxa nxa-page" style={{ paddingBottom: 8, maxWidth: 760 }}>
-      <div className="nxa-card">
-        <div className="nxa-card-head">
-          <div><h3>Phone backup</h3>
-            <p className="nxa-sub">Save your photos and videos to SaveState, then free up space on your phone. Only you can see them here.</p></div>
+    <div className="nxa nxa-page" style={{ paddingBottom: 8, maxWidth: 980 }}>
+      <div className="nxa-card pb-hero">
+        <div className="nxa-card-head" style={{ marginBottom: 10 }}>
+          <div><h3>Keep your photos and videos safe</h3>
+            <p className="nxa-sub">Save them to SaveState, then free up space on your phone. Only you can see them.</p></div>
         </div>
-        {mine && <p className="nxa-sub" style={{ margin: "0 0 12px" }}>
-          <Icon name="check" size={13} /> {mine.count} item{mine.count === 1 ? "" : "s"} saved ({size(mine.bytes)}) · room for about {size(mine.roomBytes)} more</p>}
+        {mine && (
+          <div className="pb-stats">
+            <div className="pb-stat"><b>{counts.photo}</b><span>photos</span></div>
+            <div className="pb-stat"><b>{counts.video}</b><span>videos</span></div>
+            <div className="pb-stat" style={{ flex: 1, minWidth: 160 }}><b>{size(used)}</b><span>saved · room for about {size(room)} more</span>
+              <div className="pb-meter"><i style={{ width: `${used + room > 0 ? Math.max(2, (used / (used + room)) * 100) : 0}%` }} /></div></div>
+          </div>
+        )}
 
         <input ref={pick} type="file" multiple hidden accept="image/*,video/*,image/heic,image/heif,.heic,.heif,.mov,.mp4"
           onChange={(e) => { const l = e.target.files; e.target.value = ""; backup(l); }} />
         {!run ? (
-          <button className="nxa-btn primary" style={{ width: "100%", justifyContent: "center", padding: "16px 12px", fontSize: 16 }}
-            onClick={() => pick.current?.click()} disabled={mine?.roomBytes === 0}>
-            <Icon name="plus" /> Choose photos and videos to back up</button>
+          <div className={`pb-drop${over ? " over" : ""}`} role="button" tabIndex={0}
+            onClick={() => room > 0 && pick.current?.click()} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && room > 0) { e.preventDefault(); pick.current?.click(); } }}
+            onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+            onDrop={(e) => { e.preventDefault(); setOver(false); if (room > 0) backup(e.dataTransfer.files); }}
+            aria-disabled={room === 0} style={room === 0 && mine ? { opacity: .5, cursor: "not-allowed" } : undefined}>
+            <span style={{ color: "var(--hot)" }}><Ico name="upload" size={34} /></span>
+            <b>Choose photos and videos</b>
+            <span className="nxa-sub" style={{ margin: 0 }}>Tap here and pick from your camera roll{typeof window !== "undefined" && window.matchMedia?.("(pointer:fine)").matches ? ", or drop files here" : ""}. Anything already saved is skipped.</span>
+          </div>
         ) : (
-          <div>
-            <div className="nxa-row" style={{ justifyContent: "space-between", fontSize: 13 }}>
-              <b>{run.done} of {run.total} done</b><span className="nxa-dim">{size(run.sentBytes)} of {size(run.bytes)}</span>
+          <div style={{ background: "rgba(0,0,0,.25)", borderRadius: 14, padding: 14 }}>
+            <div className="nxa-row" style={{ justifyContent: "space-between", fontSize: 14 }}>
+              <b>Backing up: {run.done} of {run.total}</b><span className="nxa-dim">{size(run.sentBytes)} of {size(run.bytes)}</span>
             </div>
-            <div className="nxa-progress" style={{ margin: "8px 0" }} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct}%` }} /></div>
-            <p className="nxa-sub" style={{ margin: 0 }}><Icon name="spinner" size={12} /> {run.current}{run.note ? ` · ${run.note}` : ""}</p>
+            <div className="nxa-progress" style={{ margin: "10px 0" }} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct}%` }} /></div>
+            <p className="nxa-sub" style={{ margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><Icon name="spinner" size={12} /> {run.current}{run.note ? ` · ${run.note}` : ""}</p>
             <p className="nxa-faint" style={{ fontSize: 12, margin: "6px 0 10px" }}>Keep this page open and the screen on until it finishes. If it stops, choose the same photos again: anything already saved is skipped.</p>
             <button className="nxa-btn" onClick={() => { stop.current = true; }}><Icon name="x" /> Stop after this file</button>
           </div>
         )}
-        {mine?.roomBytes === 0 && <Note kind="bad">The host has no room left for backups. Ask the host to free some space.</Note>}
+        {mine && room === 0 && <div style={{ marginTop: 10 }}><Note kind="bad">The host has no room left for backups. Ask the host to free some space.</Note></div>}
         {err && <div style={{ marginTop: 10 }}><Note kind="bad">{err}</Note></div>}
 
         {!run && results.length > 0 && (
@@ -179,58 +386,127 @@ export function PhoneBackup() {
             {failed.length === 0
               ? <Note kind="ok"><b>All {safeCount} are saved and checked.</b> You can delete them from your phone. (In the Photos app, also empty "Recently Deleted" to get the space back.)</Note>
               : <Note kind="warn"><b>{safeCount} of {results.length} are saved and checked</b> and safe to delete from your phone. <b>{failed.length} did not finish: keep {failed.length === 1 ? "it" : "them"} on your phone</b> and choose {failed.length === 1 ? "it" : "them"} again.</Note>}
-            <div className="nxa-list" style={{ marginTop: 10, maxHeight: 320, overflow: "auto" }}>
-              {results.map((r, i) => (
-                <div key={i} className="nxa-row" style={{ justifyContent: "space-between", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: 13 }}>
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name} <span className="nxa-faint">{size(r.size)}</span></span>
-                  {r.state === "failed"
-                    ? <span className="nxa-pill bad" title={r.why}><Icon name="alert" size={11} /> Keep on phone</span>
-                    : <span className="nxa-pill ok"><Icon name="check" size={11} /> {r.state === "already" ? "Already saved" : "Saved"} · safe to delete</span>}
-                </div>
-              ))}
-            </div>
+            <details style={{ marginTop: 8 }}>
+              <summary className="nxa-sub" style={{ cursor: "pointer" }}>Show each file</summary>
+              <div className="nxa-list" style={{ marginTop: 8, maxHeight: 300, overflow: "auto" }}>
+                {results.map((r, i) => (
+                  <div key={i} className="nxa-row" style={{ justifyContent: "space-between", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: 13 }}>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name} <span className="nxa-faint">{size(r.size)}</span></span>
+                    {r.state === "failed"
+                      ? <span className="nxa-pill bad" title={r.why}><Icon name="alert" size={11} /> Keep on phone</span>
+                      : <span className="nxa-pill ok"><Icon name="check" size={11} /> {r.state === "already" ? "Already saved" : "Saved"} · safe to delete</span>}
+                  </div>
+                ))}
+              </div>
+            </details>
             {failed.length > 0 && <p className="nxa-faint" style={{ fontSize: 12 }}>Why: {[...new Set(failed.map((f) => f.why))].slice(0, 3).join(" · ")}</p>}
           </div>
         )}
       </div>
 
       <div className="nxa-card">
-        <div className="nxa-card-head"><div><h3>Saved on SaveState</h3>
-          <p className="nxa-sub">Tap a month to see what's there. Open or download anything, any time.</p></div>
-          <button className="nxa-btn" onClick={() => load(true)}><Icon name="refresh" /> Refresh</button></div>
+        <div className="pb-tools">
+          <div className="nxa-row" style={{ gap: 6, flexWrap: "wrap" }}>
+            {[["all", "All"], ["photo", "Photos"], ["video", "Videos"]].map(([k, l]) => (
+              <button key={k} className={`pb-chip${filter === k ? " on" : ""}`} onClick={() => { setFilter(k); setShow(240); }}>{l} {counts[k]}</button>
+            ))}
+          </div>
+          <div className="nxa-row" style={{ gap: 6 }}>
+            {files.length > 0 && (selecting
+              ? <button className="nxa-btn sm" onClick={endSelect}>Done</button>
+              : <button className="nxa-btn sm" onClick={() => setSelecting(true)}><Icon name="check" /> Select</button>)}
+            <button className="nxa-btn sm" onClick={() => load(true)} aria-label="Refresh"><Icon name="refresh" /></button>
+          </div>
+        </div>
+        {msg && <div style={{ marginBottom: 10 }}><Note kind="ok">{msg}</Note></div>}
+
         {!mine ? <p className="nxa-sub"><Icon name="spinner" /> Loading…</p>
-          : !months.length ? <p className="nxa-sub">Nothing saved yet.</p>
-          : months.map(([m, files]) => (
-            <div key={m} style={{ borderTop: "1px solid var(--line)" }}>
-              <button className="nxa-btn" style={{ width: "100%", justifyContent: "space-between", border: 0, background: "none", padding: "10px 0" }} onClick={() => setOpen(open === m ? null : m)}>
-                <b>{monthName(m)}</b><span className="nxa-dim">{files.length} · {size(files.reduce((n, f) => n + f.size, 0))} <Icon name={open === m ? "x" : "down"} size={12} /></span>
-              </button>
-              {open === m && (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))", gap: 6, paddingBottom: 12 }}>
-                  {files.map((f) => (
-                    <a key={f.path} href={fileUrl(f.path)} target="_blank" rel="noreferrer" title={`${f.name} · ${size(f.size)}`}
-                      style={{ position: "relative", aspectRatio: "1", borderRadius: 8, overflow: "hidden", background: "rgba(255,255,255,.05)", display: "grid", placeItems: "center", color: "inherit", textDecoration: "none" }}>
-                      {f.kind === "photo"
-                        ? <img src={fileUrl(f.path)} alt={f.name} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
-                        : <span style={{ textAlign: "center", fontSize: 11, padding: 4 }}><Icon name={f.kind === "video" ? "film" : "folder"} size={22} /><br />{f.name}</span>}
-                      {f.verified && <span style={{ position: "absolute", right: 4, bottom: 4, background: "rgba(0,0,0,.6)", borderRadius: 999, padding: 2, color: "var(--ok)" }} title="Saved and checked"><Icon name="check" size={11} /></span>}
-                    </a>
-                  ))}
-                </div>
-              )}
-            </div>
+          : !shown.length ? (
+            <div style={{ textAlign: "center", padding: "28px 10px" }} className="nxa-sub">
+              <Ico name="image" size={36} /><p style={{ margin: "8px 0 0" }}>{files.length ? "Nothing of this kind yet." : "Nothing saved yet. Choose some photos above to start."}</p>
+            </div>)
+          : months.map(([m, list]) => (
+            <section key={m}>
+              <div className="pb-month">
+                <b>{monthName(m)}</b>
+                {selecting
+                  ? <button className="nxa-btn sm" style={{ padding: "2px 8px" }} onClick={() => setSel((s) => { const n = new Set(s); const all = list.every(([f]) => n.has(f.path)); list.forEach(([f]) => all ? n.delete(f.path) : n.add(f.path)); return n; })}>
+                      {list.every(([f]) => sel.has(f.path)) ? "Unselect month" : "Select month"}</button>
+                  : <span className="nxa-dim">{list.length}</span>}
+              </div>
+              <div className="pb-grid">
+                {list.map(([f, i]) => (
+                  <button key={f.path} className={`pb-tile${sel.has(f.path) ? " sel" : ""}`} title={`${f.name} · ${size(f.size)}`}
+                    onClick={() => selecting ? toggle(f.path) : setView(i)} aria-label={f.name} aria-pressed={selecting ? sel.has(f.path) : undefined}>
+                    <Thumb f={f} thumbs={mine.thumbs} />
+                    {f.kind === "video" && <span className="pb-badge"><Ico name="play" size={10} /> Video</span>}
+                    {f.verified && !selecting && <span className="pb-ok" title="Saved and checked"><Icon name="check" size={11} /></span>}
+                    {selecting && <span className="pb-tick">{sel.has(f.path) && <Icon name="check" size={12} />}</span>}
+                  </button>
+                ))}
+              </div>
+            </section>
           ))}
+        {shown.length > show && <button className="nxa-btn" style={{ width: "100%", justifyContent: "center" }} onClick={() => setShow((n) => n + 240)}>Show more ({shown.length - show} left)</button>}
+
+        {selecting && (
+          <div className="pb-bar">
+            <b>{sel.size} selected</b>
+            <div className="nxa-row" style={{ gap: 6, flexWrap: "wrap" }}>
+              <button className="nxa-btn sm" onClick={() => setSel(new Set(shown.map((f) => f.path)))}>Select all {shown.length}</button>
+              <button className="nxa-btn sm" disabled={!selected.length} onClick={() => downloadMany(selected)}><Icon name="down" /> Download</button>
+              <button className="nxa-btn sm danger" disabled={!selected.length || working} onClick={() => remove(selected)}>{working ? <Icon name="spinner" /> : <Icon name="trash" />} Delete</button>
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className="nxa-card">
-        <h3 style={{ marginTop: 0 }}>How it keeps your photos safe</h3>
-        <ul className="nxa-sub" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6, listStyle: "disc", display: "grid", gap: 6 }}>
+      {bin.length > 0 && (
+        <div className="nxa-card">
+          <div className="nxa-card-head">
+            <div><h3>Recently deleted</h3><p className="nxa-sub">{bin.length} item{bin.length === 1 ? "" : "s"}, {size(bin.reduce((n, b) => n + b.size, 0))}. Kept for 30 days, then deleted for good.</p></div>
+            <button className="nxa-btn sm" onClick={() => setBinOpen(!binOpen)}>{binOpen ? "Hide" : "Show"}</button>
+          </div>
+          {binOpen && (
+            <>
+              <div className="pb-grid">
+                {bin.map((b) => (
+                  <div key={b.id} className="pb-tile" style={{ cursor: "default" }} title={b.name}>
+                    <Thumb f={b} thumbs={mine.thumbs} bin />
+                    <span className="pb-badge">{Math.max(0, Math.ceil((b.expires - Date.now()) / 86400000))} days</span>
+                    <span style={{ position: "absolute", right: 4, top: 4, display: "flex", gap: 4 }}>
+                      <button className="pb-iconbtn" style={{ padding: 5 }} title="Put back" aria-label={`Put back ${b.name}`} disabled={working}
+                        onClick={() => binAct("/api/phone/mine/restore", { ids: [b.id] }, () => `${b.name} is back.`)}><Ico name="restore" size={14} /></button>
+                      <button className="pb-iconbtn danger" style={{ padding: 5 }} title="Delete for good" aria-label={`Delete ${b.name} for good`} disabled={working}
+                        onClick={() => window.confirm(`Delete "${b.name}" for good? This can't be undone.`) && binAct("/api/phone/mine/purge", { ids: [b.id] }, () => `${b.name} deleted for good.`)}><Icon name="trash" size={14} /></button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="nxa-row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <button className="nxa-btn sm" disabled={working} onClick={() => binAct("/api/phone/mine/restore", { ids: bin.map((b) => b.id) }, (r) => `${r.restored} put back.`)}><Ico name="restore" /> Put all back</button>
+                <button className="nxa-btn sm danger" disabled={working} onClick={() => window.confirm(`Delete all ${bin.length} for good? This can't be undone.`) && binAct("/api/phone/mine/purge", { all: true }, (r) => `${r.deleted} deleted for good.`)}><Icon name="trash" /> Empty</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      <details className="nxa-card">
+        <summary style={{ cursor: "pointer", fontWeight: 600 }}>How it keeps your photos safe</summary>
+        <ul className="nxa-sub" style={{ margin: "10px 0 0", paddingLeft: 18, lineHeight: 1.6, listStyle: "disc", display: "grid", gap: 6 }}>
           <li>Each file is sent in pieces, and every piece is checked on arrival. Then the host reads the whole saved file back and checks it again. Only after that does it say "safe to delete".</li>
           <li>Nothing is ever overwritten. Two different photos with the same name are both kept.</li>
           <li>They are kept on the host's computer, not on Google or iCloud. Only you can see them in SaveState.</li>
+          <li>Deleting here first moves things to Recently deleted for 30 days.</li>
           <li>iPhones sometimes hand over a converted copy (a JPG instead of HEIC, or a smaller video). Before deleting a whole camera roll, back up one video and open it here to check you're happy with the quality.</li>
         </ul>
-      </div>
+      </details>
+
+      {view != null && shown[view] && (
+        <Viewer list={shown} index={view} thumbs={mine?.thumbs} onIndex={setView} onClose={() => setView(null)}
+          onRename={renameOne} onDelete={remove} />
+      )}
     </div>
   );
 }

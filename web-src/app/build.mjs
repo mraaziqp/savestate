@@ -618,7 +618,7 @@ shell = patch(shell, "first-visit update notice", "__nxHadSW",
   if (!mArr) throw new Error('patch "menu order": media menu not found');
   const items = mArr[1].split(/,(?=\{id:")/);
   const idOf = (s) => /^\{id:"([\w-]+)"/.exec(s)?.[1];
-  const order = ["media", "matchmaker", "discover", "music", "codex", "party", "torrent", "gallery", "photos", "myfiles", "files", "cloud", "phonebackup", "hosts", "friends", "household", "receipts", "plans"];
+  const order = ["media", "phonebackup", "matchmaker", "discover", "music", "codex", "party", "torrent", "gallery", "photos", "myfiles", "files", "cloud", "hosts", "friends", "household", "receipts", "plans"];
   const rank = (s) => { const i = order.indexOf(idOf(s)); return i < 0 ? order.length : i; };
   const sorted = [...items].sort((a, b) => rank(a) - rank(b));
   if (sorted.length !== items.length) throw new Error('patch "menu order": lost an item');

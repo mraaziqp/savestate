@@ -30,6 +30,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile, appendFile, unlink, open } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import { pickFolder, measureAll } from "./storage-places.ts";
 
 export const CHUNK = 8 * 1024 * 1024;
@@ -37,6 +38,9 @@ const RESERVE = 10 * 1024 ** 3;
 const STALE_MS = 7 * 24 * 3600 * 1000;
 const INCOMING = ".incoming";
 const PRINTS = ".fingerprints.jsonl";
+const TRASH = ".deleted";
+const THUMBS = ".thumbs";
+const BIN_MS = 30 * 24 * 3600 * 1000;
 
 const TYPES: Record<string, string> = {
   ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp",
@@ -82,6 +86,8 @@ export type PhoneBackupDeps = {
   /** The signed-in caller (server/access.ts callerOf). */
   callerOf: (req: express.Request) => Promise<any>;
   log: (level: string, msg: string) => void;
+  /** ffmpeg, for thumbnails (HEIC photos, videos); none means no thumbnails. */
+  ffmpeg?: () => Promise<string | null>;
 };
 
 type Print = { path: string; size: number; first: string; sha256: string; at: number };
@@ -157,6 +163,8 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
       owner: w.label, count: s.items.length, bytes: s.items.reduce((n, i) => n + i.size, 0),
       roomBytes: Math.max(0, best), chunkSize: CHUNK,
       files: s.items.slice(0, Math.min(20000, Number(req.query.limit) || 20000)).map(({ root: _r, ...i }) => i),
+      bin: (await binOf(w.owner)).map(({ root: _r, file: _f, ...b }) => ({ ...b, expires: b.at + BIN_MS })),
+      thumbs: !!(await deps.ffmpeg?.().catch(() => null)),
     });
   }));
 
@@ -317,12 +325,192 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
     createReadStream(file).on("error", () => res.destroy()).pipe(res);
   }));
 
-  // Pieces of backups nobody finished are cleared after a week.
+  // ── Manage: thumbnails, rename, delete (to a 30-day bin), restore ──
+  //
+  // Thumbnails are made by ffmpeg, which reads iPhone HEIC photos and videos
+  // alike (browsers other than Safari can't show HEIC at all). They are kept
+  // in <root>/<owner>/.thumbs, keyed by path, size and time, so a renamed
+  // file gets a fresh one. Deleting moves the file into
+  // <root>/<owner>/.deleted/<id>/ with a note of where it came from: same
+  // disk, so instant, and it can be put back for 30 days.
+  async function locateIn(owner: string, rel: string): Promise<{ root: string; file: string } | null> {
+    const m = /^(\d{4}-\d{2})\/([^/\\]+)$/.exec(rel);
+    if (!m || m[2].startsWith(".") || safeName(m[2]) !== m[2]) return null;
+    for (const root of roots) {
+      const file = path.join(root, owner, m[1], m[2]);
+      if (await stat(file).then((s) => s.isFile(), () => false)) return { root, file };
+    }
+    return null;
+  }
+  /** Points the fingerprint of `from` at `to` (or drops it), so "already saved" and the check mark follow a rename. */
+  async function repoint(root: string, owner: string, from: string, to: string | null) {
+    const f = path.join(root, owner, PRINTS);
+    const text = await readFile(f, "utf8").catch(() => null);
+    if (text == null) return;
+    const lines = text.split("\n").filter(Boolean).flatMap((line) => {
+      try { const p = JSON.parse(line) as Print; if (p.path !== from) return [line]; return to ? [JSON.stringify({ ...p, path: to })] : []; } catch { return [line]; }
+    });
+    await writeFile(`${f}.tmp`, lines.join("\n") + (lines.length ? "\n" : ""));
+    await rename(`${f}.tmp`, f);
+  }
+  type Binned = { id: string; path: string; name: string; size: number; at: number; kind: string; root: string; file: string };
+  async function binOf(owner: string): Promise<Binned[]> {
+    const out: Binned[] = [];
+    for (const root of roots) {
+      const bin = path.join(root, owner, TRASH);
+      for (const id of await readdir(bin).catch(() => [] as string[])) {
+        if (!/^[a-f0-9]{16}$/.test(id)) continue;
+        const info = await readFile(path.join(bin, id, "info.json"), "utf8").then(JSON.parse, () => null);
+        if (!info?.path || !info?.name) continue;
+        const file = path.join(bin, id, info.name);
+        const st = await stat(file).catch(() => null);
+        if (!st?.isFile()) continue;
+        out.push({ id, path: info.path, name: info.name, size: st.size, at: Number(info.at) || 0, kind: kindOf(info.name), root, file });
+      }
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }
+
+  const thumbing = new Map<string, Promise<string | null>>();
+  let running = 0;
+  const queue: (() => void)[] = [];
+  const slot = async () => { if (running >= 2) await new Promise<void>((r) => queue.push(r)); running++; };
+  const release = () => { running--; queue.shift()?.(); };
+  function makeThumb(file: string, out: string, big: boolean, video: boolean): Promise<string | null> {
+    const hit = thumbing.get(out);
+    if (hit) return hit;
+    const job = (async () => {
+      if (await stat(out).then((s) => s.size > 0, () => false)) return out;
+      const ffmpeg = await deps.ffmpeg?.().catch(() => null);
+      if (!ffmpeg) return null;
+      await mkdir(path.dirname(out), { recursive: true });
+      const vf = big ? "scale=1600:1600:force_original_aspect_ratio=decrease" : "scale=360:360:force_original_aspect_ratio=increase,crop=360:360";
+      const tmp = `${out}.${process.pid}.tmp.jpg`;
+      const run = (seek: boolean) => new Promise<boolean>((done) => {
+        execFile(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", ...(seek ? ["-ss", "1"] : []), "-i", file, "-frames:v", "1", "-vf", vf, "-q:v", big ? "3" : "5", tmp],
+          { windowsHide: true, timeout: 60_000 }, (e) => done(!e));
+      });
+      await slot();
+      try {
+        let ok = await run(video);
+        if (!ok || !(await stat(tmp).then((s) => s.size > 0, () => false))) ok = video && (await run(false));
+        if (!ok || !(await stat(tmp).then((s) => s.size > 0, () => false))) { await unlink(tmp).catch(() => {}); return null; }
+        await rename(tmp, out);
+        return out;
+      } finally { release(); }
+    })().finally(() => thumbing.delete(out));
+    thumbing.set(out, job);
+    return job;
+  }
+
+  app.get("/api/phone/mine/thumb", guard(async (req, res, w) => {
+    const big = req.query.size === "l";
+    let where: { root: string; file: string } | null = null;
+    let key = "";
+    if (req.query.bin) {
+      const b = (await binOf(w.owner)).find((x) => x.id === String(req.query.bin));
+      if (b) { where = { root: b.root, file: b.file }; key = `bin/${b.id}`; }
+    } else {
+      key = String(req.query.path ?? "");
+      where = await locateIn(w.owner, key);
+    }
+    if (!where) return res.status(404).json({ error: "Not found" });
+    const st = await stat(where.file);
+    const name = crypto.createHash("sha1").update(`${key}|${st.size}|${Math.round(st.mtimeMs)}|${big ? "l" : "s"}`).digest("hex");
+    const out = await makeThumb(where.file, path.join(where.root, w.owner, THUMBS, name.slice(0, 2), `${name}.jpg`), big, kindOf(where.file) === "video");
+    if (!out) return res.status(404).json({ error: "No preview" });
+    res.setHeader("Content-Type", "image/jpeg");
+    res.setHeader("Cache-Control", "private, max-age=604800");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    createReadStream(out).on("error", () => res.destroy()).pipe(res);
+  }));
+
+  app.post("/api/phone/mine/rename", express.json(), guard(async (req, res, w) => {
+    const rel = String(req.body?.path ?? "");
+    const where = await locateIn(w.owner, rel);
+    if (!where) return res.status(404).json({ error: "Not found" });
+    const ext = path.extname(where.file);
+    let wanted = safeName(String(req.body?.name ?? "").trim());
+    if (!wanted || wanted === "file") return res.status(400).json({ error: "Type a name" });
+    if (path.extname(wanted).toLowerCase() !== ext.toLowerCase()) wanted += ext;
+    const month = rel.slice(0, 7);
+    if (wanted === path.basename(where.file)) return res.json({ ok: true, path: rel, name: wanted });
+    const finalName = await freeName(wanted, async (n) => !!(await locateIn(w.owner, `${month}/${n}`)));
+    const to = `${month}/${finalName}`;
+    await rename(where.file, path.join(path.dirname(where.file), finalName));
+    await repoint(where.root, w.owner, rel, to);
+    cache.delete(w.owner);
+    res.json({ ok: true, path: to, name: finalName });
+  }));
+
+  app.post("/api/phone/mine/delete", express.json(), guard(async (req, res, w) => {
+    const list = (Array.isArray(req.body?.paths) ? req.body.paths : []).map(String).slice(0, 1000);
+    if (!list.length) return res.status(400).json({ error: "Nothing chosen" });
+    let moved = 0;
+    for (const rel of list) {
+      const where = await locateIn(w.owner, rel);
+      if (!where) continue;
+      const id = crypto.randomBytes(8).toString("hex");
+      const dir = path.join(where.root, w.owner, TRASH, id);
+      await mkdir(dir, { recursive: true });
+      const name = path.basename(where.file);
+      await writeFile(path.join(dir, "info.json"), JSON.stringify({ path: rel, name, at: Date.now() }));
+      await rename(where.file, path.join(dir, name));
+      moved++;
+    }
+    cache.delete(w.owner);
+    deps.log("INFO", `Phone backup: ${w.label} moved ${moved} item(s) to the bin`);
+    res.json({ ok: true, moved });
+  }));
+
+  app.post("/api/phone/mine/restore", express.json(), guard(async (req, res, w) => {
+    const ids = new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String));
+    let restored = 0;
+    for (const b of (await binOf(w.owner)).filter((x) => ids.has(x.id))) {
+      const month = b.path.slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(month)) continue;
+      const finalName = await freeName(b.name, async (n) => !!(await locateIn(w.owner, `${month}/${n}`)));
+      const destDir = path.join(b.root, w.owner, month);
+      await mkdir(destDir, { recursive: true });
+      await rename(b.file, path.join(destDir, finalName));
+      if (finalName !== b.name) await repoint(b.root, w.owner, b.path, `${month}/${finalName}`);
+      await rm(path.dirname(b.file), { recursive: true, force: true });
+      restored++;
+    }
+    cache.delete(w.owner);
+    res.json({ ok: true, restored });
+  }));
+
+  app.post("/api/phone/mine/purge", express.json(), guard(async (req, res, w) => {
+    const all = req.body?.all === true;
+    const ids = new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String));
+    let gone = 0;
+    for (const b of await binOf(w.owner)) {
+      if (!all && !ids.has(b.id)) continue;
+      await rm(path.dirname(b.file), { recursive: true, force: true });
+      await repoint(b.root, w.owner, b.path, null);
+      gone++;
+    }
+    deps.log("INFO", `Phone backup: ${w.label} deleted ${gone} item(s) for good`);
+    res.json({ ok: true, deleted: gone });
+  }));
+
+  // Pieces of backups nobody finished are cleared after a week; the bin
+  // after 30 days.
   setInterval(async () => {
     for (const root of roots) {
       for (const id of await readdir(path.join(root, INCOMING)).catch(() => [] as string[])) {
         const st = await stat(path.join(root, INCOMING, id)).catch(() => null);
         if (st && Date.now() - st.mtimeMs > STALE_MS) await rm(path.join(root, INCOMING, id), { recursive: true, force: true }).catch(() => {});
+      }
+      for (const owner of await readdir(root).catch(() => [] as string[])) {
+        if (owner.startsWith(".")) continue;
+        for (const b of await binOf(owner).catch(() => [] as Binned[])) {
+          if (b.root === root && Date.now() - b.at > BIN_MS) {
+            await rm(path.dirname(b.file), { recursive: true, force: true }).catch(() => {});
+            await repoint(b.root, owner, b.path, null).catch(() => {});
+          }
+        }
       }
     }
   }, 6 * 3600_000).unref?.();
