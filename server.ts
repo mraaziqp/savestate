@@ -22,7 +22,7 @@ import jwt from "jsonwebtoken";
 import QRCode from "qrcode";
 import { registerFilesLibrary, mediaRootsFor } from "./server/files-library.ts";
 import { registerPhoneBackup } from "./server/phone-backup.ts";
-import { foldersFromEnv } from "./server/storage-places.ts";
+import { foldersFromEnv, freeBytes, pickFolder } from "./server/storage-places.ts";
 import { registerWatch } from "./server/watch.ts";
 import { neoGeoSet, zipStem } from "./server/neogeo-sets.ts";
 import { createAccess } from "./server/access.ts";
@@ -22574,17 +22574,30 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
    * which the library already scans, so the video still shows up.
    */
   const LOCAL_MEDIA_UPLOAD_ROOT = path.join(os.homedir(), "nexus-uploads");
-  async function mediaUploadRoot(requested: string): Promise<{ root: string; fellBack: boolean }> {
+  // A writable root can still be full: Google Drive for Desktop keeps its
+  // upload cache on F:, and with F: full (2026-12-04) every upload to the
+  // library failed. When the root lacks room for the file (plus 2 GB), the
+  // upload goes to the NEXUS_UPLOAD_ROOTS folder with the most free space
+  // (each laid out like the library: Movies/, TV Shows/, and scanned).
+  async function mediaUploadRoot(requested: string, need = 0): Promise<{ root: string; fellBack: boolean }> {
     const probeDir = async (dir: string) => {
       await mkdir(dir, { recursive: true });
       const probe = path.join(dir, `.write-probe-${process.pid}-${Date.now()}`);
       await writeFile(probe, "");
       await unlink(probe).catch(() => {});
     };
+    const RESERVE = 2 * 1024 ** 3;
+    const roomy = async (dir: string) => { const free = await freeBytes(dir); return free == null || free - need >= RESERVE; };
     try {
-      await probeDir(requested);
-      return { root: requested, fellBack: false };
+      if (await roomy(requested)) {
+        await probeDir(requested);
+        return { root: requested, fellBack: false };
+      }
     } catch { /* read-only or missing: fall back */ }
+    const spare = await pickFolder(foldersFromEnv(process.env.NEXUS_UPLOAD_ROOTS), need, RESERVE).catch(() => null);
+    if (spare) {
+      try { await probeDir(spare.folder); return { root: spare.folder, fellBack: true }; } catch { /* next */ }
+    }
     await mkdir(LOCAL_MEDIA_UPLOAD_ROOT, { recursive: true });
     return { root: LOCAL_MEDIA_UPLOAD_ROOT, fellBack: true };
   }
@@ -22849,8 +22862,8 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
       return res.json({ ok: true, skipped: true, reason: `Unsupported type: ${ext || "(none)"}` });
     }
 
-    const { root, fellBack } = await mediaUploadRoot(path.resolve(meta.root || mediaRoot || DEFAULT_MEDIA_ROOT));
-    if (fellBack) log("INFO", `Media upload routed to ${root} (the media root is not writable)`, "media");
+    const { root, fellBack } = await mediaUploadRoot(path.resolve(meta.root || mediaRoot || DEFAULT_MEDIA_ROOT), Number(meta.totalSize) || 0);
+    if (fellBack) log("INFO", `Media upload routed to ${root} (the library folder is read-only or out of space)`, "media");
     let relativeTarget = safeName;
     if (meta.rel) {
       const normalized = meta.rel.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -22992,8 +23005,8 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
     }
 
     const requestedRoot = String(req.query.root ?? "").trim();
-    const { root, fellBack } = await mediaUploadRoot(path.resolve(requestedRoot || mediaRoot || DEFAULT_MEDIA_ROOT));
-    if (fellBack) log("INFO", `Media upload routed to ${root} (the media root is not writable)`, "media");
+    const { root, fellBack } = await mediaUploadRoot(path.resolve(requestedRoot || mediaRoot || DEFAULT_MEDIA_ROOT), Number(req.headers["content-length"]) || 0);
+    if (fellBack) log("INFO", `Media upload routed to ${root} (the library folder is read-only or out of space)`, "media");
 
     let relativeTarget = safeName;
     if (relRaw) {
