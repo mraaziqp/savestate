@@ -93,6 +93,7 @@ $tunnelOff = Join-Path $cfg.dataDir 'tunnel.off'
 
 $procs = @{}
 $backoff = @{}
+$notBefore = @{}
 Say 'watchdog up'
 
 # Google Drive for Desktop sometimes drops its drive letter while its process
@@ -122,6 +123,10 @@ function Test-ServerAnswers {
   if ($script:healthMisses -ge 4) {
     Say "server stopped answering for about 2 minutes - restarting it (pid $($p.Id))"
     try { $p.Kill() } catch { }
+    # Its replacement starts at once without waiting for the old one to finish
+    # exiting (that can take minutes); the new server takes the port as soon
+    # as the old one lets go of it.
+    $procs['server'] = $null
     $script:healthMisses = 0
   }
 }
@@ -184,12 +189,17 @@ while ($true) {
       continue
     }
     if ($p -and -not $p.HasExited) { continue }
+    # Each part waits out its own back-off. Sleeping here held up every other
+    # part too: lan-forward failing every few seconds kept a killed server
+    # down for an extra minute (2026-12-04).
     if ($p) {
       Say "$($part.name) exited with code $($p.ExitCode)"
       $delay = [Math]::Min(60, [int]($backoff[$part.name]) * 2 + 2)
       $backoff[$part.name] = $delay
-      Start-Sleep -Seconds $delay
+      $notBefore[$part.name] = (Get-Date).AddSeconds($delay)
+      $procs[$part.name] = $null
     }
+    if ($notBefore[$part.name] -and (Get-Date) -lt $notBefore[$part.name]) { continue }
     $procs[$part.name] = Start-Part $part.name $part.exe $part.args $part.dir
     if ($part.wait -gt 0) { Start-Sleep -Seconds $part.wait }
   }

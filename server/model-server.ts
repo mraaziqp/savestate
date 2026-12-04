@@ -8,6 +8,7 @@
 // Jarvis from starting it again meanwhile. Reasons are kept on disk, so a
 // restart in the middle of a game or a pause still starts it again afterwards.
 import path from "node:path";
+import os from "node:os";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { execFile, spawn } from "node:child_process";
@@ -138,6 +139,61 @@ export function createModelServer(deps: {
     if (!reasons.size) return;
     void serial(async () => { if (reasons.size && (await ollamaUp()) && (await stopNow())) { stoppedHere = true; await save(); } });
   }, 20_000).unref?.();
+
+  // Memory guard. The Agent Builder keeps its model loaded for 30 minutes after
+  // each use, and a 14b split between the graphics card and RAM holds about
+  // 12 GB of RAM in its runner. With that idle, Windows paged SaveState out to
+  // the E: disk and the server froze for minutes (2026-12-04). So: a model
+  // nobody has used for 5 minutes (1 minute when free RAM is under 3 GB) is
+  // unloaded. Ollama finishes any answer still being written before it lets go,
+  // and loads it again on the next request. A runner left behind with nothing
+  // loaded (it keeps the weights: see the top of this file) is stopped once it
+  // has done no work for a minute, which a runner still loading a model would.
+  let lastStamp = "";
+  let lastChange = Date.now();
+  let emptySince = 0;
+  let runnerCpu = -1;
+  const runnerStats = () => new Promise<{ id: number; cpu: number; mb: number } | null>((resolve) => {
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+      "Get-Process llama-server -ErrorAction SilentlyContinue | ForEach-Object { '{0} {1} {2}' -f $_.Id, [int]$_.TotalProcessorTime.TotalSeconds, [int]($_.PrivateMemorySize64/1MB) }"],
+      { windowsHide: true, timeout: 20_000 }, (_e, out) => {
+        const rows = String(out ?? "").trim().split(/\r?\n/).filter(Boolean).map((l) => l.trim().split(/\s+/).map(Number));
+        if (rows.length !== 1 || rows[0].length !== 3 || rows[0].some((n) => !Number.isFinite(n))) return resolve(null);
+        resolve({ id: rows[0][0], cpu: rows[0][1], mb: rows[0][2] });
+      });
+  });
+  const guard = setInterval(() => {
+    if (process.platform !== "win32" || reasons.size) return;
+    void serial(async () => {
+      const ps: any = await fetch(`${deps.ollamaUrl}/api/ps`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json(), () => null);
+      if (!ps) { emptySince = 0; runnerCpu = -1; return; }
+      const models: any[] = ps.models ?? [];
+      const stamp = models.map((m) => `${m.name}@${m.expires_at}`).join("|");
+      if (stamp !== lastStamp) { lastStamp = stamp; lastChange = Date.now(); }
+      const idleMin = (Date.now() - lastChange) / 60_000;
+      const freeGb = os.freemem() / 2 ** 30;
+      if (models.length) {
+        emptySince = 0; runnerCpu = -1;
+        if (idleMin < 5 && !(freeGb < 3 && idleMin >= 1)) return;
+        for (const m of models) {
+          await fetch(`${deps.ollamaUrl}/api/generate`, { method: "POST", body: JSON.stringify({ model: m.name, keep_alive: 0 }), signal: AbortSignal.timeout(20_000) }).catch(() => null);
+        }
+        deps.log("INFO", `AI model unloaded after ${Math.round(idleMin)} min unused (${freeGb.toFixed(1)} GB RAM free); it loads again when next asked`);
+        lastChange = Date.now();
+        return;
+      }
+      if (!emptySince) emptySince = Date.now();
+      const runner = await runnerStats();
+      if (!runner || runner.mb < 1024) { runnerCpu = -1; return; }
+      const quiet = runnerCpu >= 0 && runner.cpu - runnerCpu <= 1;
+      runnerCpu = runner.cpu;
+      if (!quiet || Date.now() - emptySince < 60_000) return;
+      await new Promise<void>((done) => execFile("taskkill", ["/PID", String(runner.id), "/F"], { windowsHide: true, timeout: 15_000 }, () => done()));
+      deps.log("INFO", `Stopped Ollama's idle model runner (${(runner.mb / 1024).toFixed(1)} GB held with no model loaded)`);
+      emptySince = 0; runnerCpu = -1;
+    });
+  }, 60_000);
+  guard.unref?.();
 
   return { hold, held: () => reasons.size > 0, reasons: () => [...reasons], stoppedHere: () => stoppedHere };
 }

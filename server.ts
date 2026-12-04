@@ -32778,11 +32778,29 @@ Format as JSON:
       httpServer.listen(PORT, listenHost);
       return;
     }
+    // A killed server on Windows can hold the port for 1-4 minutes while the
+    // system finishes tearing it down. Exiting made every restart wait that
+    // long plus the watchdog's back-off (up to 60 s more); waiting here instead
+    // takes the port the moment it is free, already started. A server that
+    // answers on the port is a live one: this copy leaves.
+    if (err.code === "EADDRINUSE" && Date.now() - bindStartedAt < 4 * 60_000) {
+      void fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(3000) }).then((r) => r.status, () => 0).then((status) => {
+        if (status > 0) {
+          console.error(`[NEXUS] Another server is answering on :${PORT}: exiting`);
+          process.exit(1);
+        }
+        if (!bindWaitLogged) { bindWaitLogged = true; log("WARN", `Port ${PORT} is still held by the previous server: taking it as soon as it is free`, "kernel"); }
+        setTimeout(() => httpServer.listen(PORT, listenHost), 2000);
+      });
+      return;
+    }
     if (err.code === "EADDRINUSE" || err.code === "EACCES") {
       console.error(`[NEXUS] Cannot listen on :${PORT} (${err.code}) — exiting so the supervisor retries`);
       process.exit(1);
     }
   });
+  const bindStartedAt = Date.now();
+  let bindWaitLogged = false;
 
   httpServer.listen(PORT, listenHost, () => {
     log("INFO", `Nexus Server online — http://localhost:${PORT}`, "kernel");
