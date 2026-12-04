@@ -19,7 +19,7 @@ if (!userId || !outDir) { console.log("usage: node scripts/release/mobile-audit.
 fs.mkdirSync(outDir, { recursive: true });
 const token = jwt.sign({ userId, username: "audit" }, env.JWT_SECRET, { expiresIn: "30m" });
 const WIDTHS = [320, 360, 375, 390, 412, 430, 768];
-const TABS = (process.env.TABS || "media,music,codex,library,downloader,phonebackup,photos,profile").split(",");
+const TABS = (process.env.TABS || "media,music,codex,library,torrent,phonebackup,photos,profile").split(",");
 const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 

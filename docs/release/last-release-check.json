@@ -1,7 +1,7 @@
 {
   "version": "1.0.91",
-  "web": "r221",
-  "checked": "2026-12-03T23:21:32.449Z",
+  "web": "r223",
+  "checked": "2026-12-04T10:12:35.254Z",
   "items": [
     {
       "id": "windows-desktop",
@@ -17,8 +17,8 @@
       "version": "1.0.91",
       "status": "verified",
       "file": "SaveState-Host-1.0.91.zip",
-      "size": 148452322,
-      "sha256": "9eb613b886b31e6a9ea6fc1bc01af374e1abbf1904f2f30ad06e146eb4fc7c17",
+      "size": 148453025,
+      "sha256": "060dbe4dbc60867b39551c1a0321fe1e1d4ffce8be9c125b8df15d75ce6ab40d",
       "compat": "tested"
     },
     {

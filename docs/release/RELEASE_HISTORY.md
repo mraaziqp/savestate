@@ -1,5 +1,19 @@
 # Release history
 
+## 1.0.91 update (web r223, host package rebuilt), 2026-12-04
+
+- Fix My Library "Remove them": a download counts as safe only when every
+  video in it is in the library at exactly the same size, outside the
+  download's own folder (it used to need only "something was imported").
+  Checked again for just the chosen downloads when Remove is pressed.
+  Stand-in test 15/15; live cross-check 34 safe, 13 kept, 0 mismatches.
+- The report answers within Cloudflare's limit (was over 400 s: it summed a
+  games folder on the slow E: disk).
+- Watchdog: a slow Google Drive no longer counts as missing (it restarted
+  Drive 8 times on 4 December and stalled the server each time).
+- Members' consoles no longer log a refused admin-only storage summary.
+- Desktop, Linux and Android packages unchanged from 1.0.91.
+
 ## 1.0.91 (web r221), 2026-12-04
 
 - Phone Backup rebuilt: private per account, every piece and the finished
