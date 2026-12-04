@@ -46,6 +46,11 @@ try {
   Check ((Test-PathWithin $env:TEMP 10) -eq $true) "the time-limited path check sees a folder that exists"
   Check ((Test-PathWithin 'Q:\no\such\folder' 10) -eq $false) "and one that doesn't"
   Check (((Get-Date) - $t).TotalSeconds -lt 20) "within its time limits"
+  # A path that answers too slowly is unknown ($null), never "missing" (the
+  # 2026-12-04 mistake that restarted Google Drive 8 times). A 1-second limit
+  # against a job that can't even start in that time stands in for a slow drive.
+  $slow = Test-PathWithin $env:TEMP 0
+  Check ($null -eq $slow) "a path that doesn't answer in time counts as unknown, not missing"
 } finally {
   if (-not $hang.HasExited) { $hang.Kill() }
 }

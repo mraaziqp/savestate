@@ -128,25 +128,33 @@ function Test-ServerAnswers {
 
 # Test-Path on a cloud drive can hang for minutes; the watchdog must not hang
 # with it (2026-12-03). The check runs in a background job with a time limit.
+# Returns $true or $false when the answer came, $null when it didn't come in
+# time. A slow answer is NOT "missing": treating it so (2026-12-04) restarted
+# Google Drive 8 times in a day while it was merely busy, and every restart
+# stalled the server.
 function Test-PathWithin([string]$path, [int]$seconds) {
   $job = Start-Job -ScriptBlock { param($x) Test-Path -LiteralPath $x } -ArgumentList $path
   try {
     if (Wait-Job $job -Timeout $seconds) { return [bool](Receive-Job $job) }
-    return $false
+    return $null
   } finally { Remove-Job $job -Force -ErrorAction SilentlyContinue }
 }
 $libraryCheckedAt = [datetime]::MinValue
 function Repair-LibraryMount {
   if (-not $cfg.waitForPath) { return }
-  if (((Get-Date) - $script:libraryCheckedAt).TotalSeconds -lt 60) { return }
+  if (((Get-Date) - $script:libraryCheckedAt).TotalSeconds -lt 20) { return }
   $script:libraryCheckedAt = Get-Date
-  if (Test-PathWithin $cfg.waitForPath 10) {
-    if ($script:libraryMisses -ge 2) { Say "library path is back: $($cfg.waitForPath)" }
+  $there = Test-PathWithin $cfg.waitForPath 30
+  if ($null -eq $there) { return }   # busy, not gone: ask again later
+  if ($there) {
+    if ($script:libraryMisses -ge 3) { Say "library path is back: $($cfg.waitForPath)" }
     $script:libraryMisses = 0
     return
   }
+  # Gone for about a minute (3 definite misses, 20 s apart): restart Drive,
+  # then at most every 5 minutes while it stays gone.
   $script:libraryMisses++
-  if ($script:libraryMisses -ne 2 -and ($script:libraryMisses % 5) -ne 0) { return }
+  if ($script:libraryMisses -ne 3 -and ($script:libraryMisses % 15) -ne 0) { return }
   if (((Get-Date) - $script:driveRestartedAt).TotalMinutes -lt 5) { return }
   $driveDir = Join-Path $env:ProgramFiles 'Google\Drive File Stream'
   $exe = Get-ChildItem $driveDir -Directory -ErrorAction SilentlyContinue |
