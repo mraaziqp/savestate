@@ -70,6 +70,8 @@ async function sizeOf(p: string, budget: { files: number }): Promise<number> {
 
 export function createLibraryHealth(deps: LibraryHealthDeps) {
   let cached: { at: number; body: Promise<any> } | null = null;
+  let building: Promise<any> | null = null;
+  let lastGood: any = null;
   const lastFix = new Map<string, number>();
 
   async function qbtTorrents(): Promise<{ list: any[]; savePath: string | null }> {
@@ -240,7 +242,10 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
     const orphans: any[] = [];
     const owned = new Set(torrents.map((t: any) => String(t.content_path ?? path.join(t.save_path ?? "", t.name ?? "")).toLowerCase()));
     const ownedNames = new Set(torrents.map((t: any) => String(t.name ?? "").toLowerCase()));
-    for (const dir of new Set([savePath, ...torrents.map((t: any) => t.save_path)].filter(Boolean) as string[])) {
+    // Only TV and film download folders: a games folder (E:\ROMS\...) is huge,
+    // on a slow disk, and not the downloader's business.
+    const mediaTorrent = (t: any) => /sonarr|radarr|tv|movie|film/i.test(String(t.category ?? ""));
+    for (const dir of new Set([savePath, ...torrents.filter(mediaTorrent).map((t: any) => t.save_path)].filter(Boolean) as string[])) {
       for (const name of await readdir(dir).catch(() => [] as string[])) {
         const full = path.join(dir, name);
         if (owned.has(full.toLowerCase()) || ownedNames.has(name.toLowerCase()) || /^(incomplete|temp)$/i.test(name)) continue;
@@ -331,7 +336,10 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
   async function removeSafe(hashes: string[]): Promise<{ removed: string[]; freedGb: number }> {
     const want = new Set(hashes.map((h) => String(h).toLowerCase()));
     const [cfg, { list }] = await Promise.all([deps.loadArr().catch(() => null), qbtTorrents()]);
-    const safe = (await safeToDelete(list, cfg)).filter((s) => want.has(String(s.hash).toLowerCase()));
+    // Each chosen download is checked again now, and only those: quick, so the
+    // page never times out while removing.
+    const chosen = list.filter((t: any) => want.has(String(t.hash).toLowerCase()));
+    const safe = (await safeToDelete(chosen, cfg)).filter((s) => want.has(String(s.hash).toLowerCase()));
     if (!safe.length) return { removed: [], freedGb: 0 };
     const q = await deps.loadQbt().catch(() => null);
     const cookie = q ? await deps.qbtLogin(q).catch(() => null) : null;
@@ -348,13 +356,28 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
   }
 
   /** Read-only report; built at most once a minute. */
+  /**
+   * The report, rebuilt at most once a minute. A rebuild can take minutes on a
+   * busy PC; the page must never wait past Cloudflare's 100 s limit, so after
+   * 20 s the last finished report is returned (marked stale) while the new one
+   * carries on, and with none yet the caller is told to try again shortly.
+   */
   function report(fresh = false) {
     if (fresh || !cached || Date.now() - cached.at > 60_000) {
-      const body = build();
-      cached = { at: Date.now(), body };
-      body.catch(() => { cached = null; });
+      if (!building) {
+        const body = build();
+        building = body;
+        cached = { at: Date.now(), body };
+        body.then((r) => { lastGood = r; }, () => { cached = null; }).finally(() => { building = null; });
+      }
     }
-    return cached.body;
+    const body = cached!.body;
+    const timeout = (ms: number) => new Promise<any>((done) => setTimeout(() => done(null), ms));
+    return Promise.race([body, timeout(lastGood ? 20_000 : 80_000)]).then((r) => {
+      if (r) return r;
+      if (lastGood) return { ...lastGood, stale: true };
+      throw new Error("Still checking the library: try again in a minute.");
+    });
   }
 
   /** Reconnects mapped network drives Windows lists as not OK, with the sign-in Windows already holds. */

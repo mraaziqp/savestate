@@ -127,7 +127,7 @@ export function LibraryHealth() {
             </div>
           )}
           {data.errors.length > 0 && <Note kind="bad">{data.errors.join(" · ")}</Note>}
-          <p className="nxa-faint" style={{ margin: 0, fontSize: 11.5 }}>Checked {new Date(data.at).toLocaleString()}.</p>
+          <p className="nxa-faint" style={{ margin: 0, fontSize: 11.5 }}>Checked {new Date(data.at).toLocaleString()}.{data.stale ? " A newer check is still running: press Check again in a minute." : ""}</p>
         </div>
       )}
     </div>
