@@ -57,6 +57,7 @@ export function LibraryHealth() {
         </div>
         <div className="nxa-row nxa-wrap">
           {badDrives.length > 0 && <button className="nxa-btn sm primary" disabled={busy} onClick={reconnect}>{busy ? <Icon name="spinner" /> : <Icon name="bolt" />} Reconnect {badDrives.map((d) => d.letter).join(", ")}</button>}
+          {(data?.safeToDelete ?? []).length > 0 && <button className="nxa-btn sm primary" disabled={busy} onClick={removeSafe}>{busy ? <Icon name="spinner" /> : <Icon name="trash" />} Remove {data.safeToDelete.length} safe downloads (frees {s.safeToDeleteFreesGb} GB)</button>}
           <button className="nxa-btn sm" onClick={() => load(true)}><Icon name="refresh" /> Check again</button>
           <button className="nxa-btn sm" onClick={() => setOpen((v) => !v)}>{open ? "Hide" : "Show"}</button>
         </div>
@@ -74,6 +75,18 @@ export function LibraryHealth() {
               ))}
             </ul>
           </div>
+          {(data.safeToDelete ?? []).length > 0 && (
+            <div>
+              <div className="nxa-row nxa-wrap" style={{ justifyContent: "space-between", gap: 8 }}>
+                <b style={{ fontSize: 13 }}>Safe to delete: {data.safeToDelete.length} finished downloads already in the library (frees {s.safeToDeleteFreesGb} GB)</b>
+                <button className="nxa-btn sm primary" disabled={busy} onClick={removeSafe}>{busy ? <Icon name="spinner" /> : <Icon name="trash" />} Remove them</button>
+              </div>
+              <p className="nxa-faint" style={{ margin: "2px 0 6px", fontSize: 12 }}>Sonarr or Radarr copied each of these into the library, and the copies were found there. Removing them deletes only the downloaded copy. Each one is checked again before it is removed.</p>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, display: "grid", gap: 3 }}>
+                {data.safeToDelete.slice(0, 40).map((x) => <li key={x.hash}>{x.name} · {x.sizeGb} GB{x.freesGb ? "" : " (same disk as the library: frees nothing)"}</li>)}
+              </ul>
+            </div>
+          )}
           {data.series.length > 0 && (
             <div style={{ overflowX: "auto" }}>
               <b style={{ fontSize: 13 }}>Series with episodes missing ({data.series.length})</b>
@@ -102,18 +115,6 @@ export function LibraryHealth() {
               <b style={{ fontSize: 13 }}>Finished downloads not added to the library ({data.notImported.length})</b>
               <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 12.5, display: "grid", gap: 3 }}>
                 {data.notImported.slice(0, 40).map((n) => <li key={n.hash}>{n.name} ({n.sizeGb} GB, {n.app}): {n.reason}</li>)}
-              </ul>
-            </div>
-          )}
-          {(data.safeToDelete ?? []).length > 0 && (
-            <div>
-              <div className="nxa-row nxa-wrap" style={{ justifyContent: "space-between", gap: 8 }}>
-                <b style={{ fontSize: 13 }}>Safe to delete: {data.safeToDelete.length} finished downloads already in the library (frees {s.safeToDeleteFreesGb} GB)</b>
-                <button className="nxa-btn sm primary" disabled={busy} onClick={removeSafe}>{busy ? <Icon name="spinner" /> : <Icon name="trash" />} Remove them</button>
-              </div>
-              <p className="nxa-faint" style={{ margin: "2px 0 6px", fontSize: 12 }}>Sonarr or Radarr copied each of these into the library, and the copies were found there. Removing them deletes only the downloaded copy. Each one is checked again before it is removed.</p>
-              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, display: "grid", gap: 3 }}>
-                {data.safeToDelete.slice(0, 40).map((x) => <li key={x.hash}>{x.name} · {x.sizeGb} GB{x.freesGb ? "" : " (same disk as the library: frees nothing)"}</li>)}
               </ul>
             </div>
           )}

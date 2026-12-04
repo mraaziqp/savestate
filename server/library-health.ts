@@ -191,7 +191,8 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
           } else if (counts["import-blocked"]) {
             const top = [...msgs].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
             kind = "import"; why = `${counts["import-blocked"]} finished download(s) weren't added to the library${top ? `: "${top}"` : "."}`;
-            fix = /root folder missing/i.test(top) ? "The folder can be reached again; Sonarr retries these within a few minutes." : /not an upgrade/i.test(top) ? "The library already has better copies of those episodes; these downloads can be removed." : "Open Sonarr's Activity page to see each one.";
+            fix = /not enough free space/i.test(top) ? `The disk holding this series is full${rootPlace ? ` (${rootPlace.path}: ${rootPlace.freeGb ?? 0} GB free)` : ""}. Free space on it, or give Sonarr a root folder on a disk with room. Removing safe downloads frees the download disks, not this one.`
+              : /root folder missing/i.test(top) ?"The folder can be reached again; Sonarr retries these within a few minutes." : /not an upgrade/i.test(top) ? "The library already has better copies of those episodes; these downloads can be removed." : "Open Sonarr's Activity page to see each one.";
           } else if (counts["downloading"]) {
             kind = "downloading"; why = `${counts["downloading"]} download(s) on the way.`; fix = "Nothing to do.";
           } else if (counts["no-seeders"] || counts["paused"] || counts["error"]) {
