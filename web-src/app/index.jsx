@@ -49,3 +49,4 @@ export { QADashboard } from "./QADashboard.jsx";
 export { HostWizard } from "./HostWizard.jsx";
 export { HostSetup } from "./HostSetup.jsx";
 export { PlayTogetherModal } from "./PlayTogetherModal.jsx";
+export { SectionTabs } from "./SectionTabs.jsx";

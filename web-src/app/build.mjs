@@ -620,8 +620,12 @@ shell = patch(shell, "first-visit update notice", "__nxHadSW",
   const idOf = (s) => /^\{id:"([\w-]+)"/.exec(s)?.[1];
   const order = ["media", "phonebackup", "matchmaker", "discover", "music", "codex", "party", "torrent", "gallery", "photos", "myfiles", "files", "cloud", "hosts", "friends", "household", "receipts", "plans"];
   const rank = (s) => { const i = order.indexOf(idOf(s)); return i < 0 ? order.length : i; };
-  const sorted = [...items].sort((a, b) => rank(a) - rank(b));
-  if (sorted.length !== items.length) throw new Error('patch "menu order": lost an item');
+  // Photos and Files are one entry each now (SectionTabs.jsx shows the pages inside).
+  const merged = new Set(["gallery", "photos", "files"]);
+  const kept = items.filter((s) => !merged.has(idOf(s))).map((s) =>
+    idOf(s) === "phonebackup" ? s.replace(/label:"[^"]*"/, 'label:"Photos"') : idOf(s) === "myfiles" ? s.replace(/label:"[^"]*"/, 'label:"Files"') : s);
+  const sorted = [...kept].sort((a, b) => rank(a) - rank(b));
+  if (sorted.length !== kept.length) throw new Error('patch "menu order": lost an item');
   shell = shell.replace(mArr[0], `pn=[${sorted.join(",")}],fn=[`);
 }
 
@@ -661,6 +665,28 @@ shell = patch(shell, "become a host details", "More about hosting (for the techn
 shell = patch(shell, "launcher address list", 'const t=["http://127.0.0.1:17373"];try{const a=(localStorage.getItem(lo)',
   'const t=["http://127.0.0.1:17373","http://127.0.0.1:17374"];try{const a=(localStorage.getItem(lo)',
   'const t=["http://127.0.0.1:17373"];try{const a=(localStorage.getItem(lo)');
+
+// Photos and Files sections (SectionTabs.jsx): the bar above their pages, the
+// group lit in the sidebar while on any page of it, and the page titles.
+shell = patch(shell, "section tabs component", "NxSection=(0,s.lazy)",
+  "NxPhoneBackup=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.PhoneBackup}))),",
+  "NxPhoneBackup=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.PhoneBackup}))),NxSection=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.SectionTabs}))),");
+if (!shell.includes("/*NxSectionBar*/")) {
+  const at = Math.min(...["phonebackup", "gallery", "photos", "myfiles", "files"].map((t) => {
+    const i = shell.indexOf(`x==="${t}"&&`); if (i < 0) throw new Error(`patch "section bar": ${t} page not found`); return i;
+  }));
+  shell = shell.slice(0, at) + `/*NxSectionBar*/["phonebackup","gallery","photos","myfiles","files"].includes(x)&&(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxSection,{tab:x})}),` + shell.slice(at);
+}
+{
+  const lit = 'c=({gallery:"phonebackup",photos:"phonebackup",files:"myfiles"}[t]??t)===m.id';
+  if (!shell.includes(lit)) {
+    if (!shell.includes("c=t===m.id")) throw new Error('patch "section lit": anchor not found');
+    shell = shell.split("c=t===m.id").join(lit);
+  }
+}
+shell = patch(shell, "section titles", 'phonebackup:"Photos"', 'phonebackup:"Phone Backup"', 'phonebackup:"Photos"');
+shell = patch(shell, "booklet title", 'photos:"Photos",', 'photos:"Photo Booklet",', 'photos:"Photos",');
+shell = patch(shell, "drives title", ',files:"Files"', ',files:"My Drives"', ',files:"Files"');
 
 if (shell !== before) writeFileSync(path.join(assets, shellFile), shell);
 
