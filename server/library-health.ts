@@ -360,7 +360,7 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
   /**
    * The report, rebuilt at most once a minute. A rebuild can take minutes on a
    * busy PC; the page must never wait past Cloudflare's 100 s limit, so after
-   * 20 s the last finished report is returned (marked stale) while the new one
+   * 2 s the last finished report is returned (marked stale) while the new one
    * carries on, and with none yet the caller is told to try again shortly.
    */
   function report(fresh = false) {
@@ -374,7 +374,7 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
     }
     const body = cached!.body;
     const timeout = (ms: number) => new Promise<any>((done) => setTimeout(() => done(null), ms));
-    return Promise.race([body, timeout(lastGood ? 20_000 : 80_000)]).then((r) => {
+    return Promise.race([body, timeout(lastGood ? 2_000 : 80_000)]).then((r) => {
       if (r) return r;
       if (lastGood) return { ...lastGood, stale: true };
       throw new Error("Still checking the library: try again in a minute.");
@@ -415,6 +415,10 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
     if (process.platform !== "win32") return;
     setTimeout(() => void reconnectDrives().catch(() => {}), 90_000).unref?.();
     setInterval(() => void reconnectDrives().catch(() => {}), 5 * 60_000).unref?.();
+    // Kept ready in the background, so the Fix my library card opens at once
+    // (a full check takes about a minute on this PC).
+    setTimeout(() => void report(true).catch(() => {}), 2 * 60_000).unref?.();
+    setInterval(() => void report(true).catch(() => {}), 10 * 60_000).unref?.();
   }
 
   return { report, reconnectDrives, start, removeSafe };
