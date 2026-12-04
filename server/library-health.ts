@@ -272,6 +272,18 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
   // is still there. The library keeps its own copy; only the download and its
   // seeding go. It frees space only when the library is on another disk
   // (a same-disk import is a hard link).
+  const VIDEO = /\.(mkv|mp4|m4v|avi|mov|wmv|ts|m2ts|webm|mpg|mpeg)$/i;
+  const SAMPLE = /(^|[\\/._ -])sample([\\/._ -]|$)/i;
+  const norm = (p: string) => path.resolve(p.replace(/\\\\/g, "\\")).toLowerCase().replace(/[\\/]+$/, "");
+  /** A torrent's files (name, size), or null if qBittorrent can't be asked. */
+  async function qbtFiles(hash: string): Promise<any[] | null> {
+    const q = await deps.loadQbt().catch(() => null);
+    const cookie = q ? await deps.qbtLogin(q).catch(() => null) : null;
+    if (!q || cookie === null) return null;
+    const r = await fetch(`${q.host}/api/v2/torrents/files?hash=${encodeURIComponent(hash)}`, { headers: cookie ? { Cookie: cookie } : {}, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    const j = r?.ok ? await r.json().catch(() => null) : null;
+    return Array.isArray(j) ? j : null;
+  }
   type SafeItem = { hash: string; name: string; app: string; sizeGb: number; freesGb: number; savePath: string; importedTo: string[]; why: string };
   async function safeToDelete(torrents: any[], cfg: any): Promise<SafeItem[]> {
     const apps = [
@@ -289,13 +301,26 @@ export function createLibraryHealth(deps: LibraryHealthDeps) {
         const imported = [...new Set<string>((hist?.records ?? []).filter((r: any) => r.eventType === "downloadFolderImported")
           .map((r: any) => String(r.data?.importedPath ?? "")).filter(Boolean))];
         if (!imported.length) continue;
-        const present = await Promise.all(imported.map((p) => stat(p).then((s) => s.isFile() && s.size > 0, () => false)));
-        if (present.some((ok) => !ok)) continue;
+        const sizes = await Promise.all(imported.map((p) => stat(p).then((s) => (s.isFile() ? s.size : -1), () => -1)));
+        if (sizes.some((n) => n <= 0)) continue;
+        // The library copies must not be the download's own files (removing the
+        // download would then remove them too).
+        const own = norm(String(t.content_path || path.join(String(t.save_path ?? ""), String(t.name ?? ""))));
+        if (!own || imported.some((p) => { const q = norm(p); return q === own || q.startsWith(own + "\\") || q.startsWith(own + "/"); })) continue;
+        // Every video in the download must be in the library as a file of exactly
+        // the same size: then nothing is lost, even from a season pack that was
+        // only partly imported.
+        const files = await qbtFiles(t.hash);
+        if (!files) continue;
+        const videos = files.filter((f: any) => VIDEO.test(f.name) && !SAMPLE.test(f.name) && f.size >= 30 * 1024 * 1024);
+        if (!videos.length) continue;
+        const left = [...sizes];
+        if (!videos.every((v: any) => { const i = left.indexOf(v.size); if (i < 0) return false; left.splice(i, 1); return true; })) continue;
         const sameDisk = imported.every((p) => p.slice(0, 2).toLowerCase() === String(t.save_path ?? "").slice(0, 2).toLowerCase());
         out.push({
           hash: t.hash, name: t.name, app: a.app, sizeGb: gb(t.size) ?? 0, freesGb: sameDisk ? 0 : (gb(t.size) ?? 0), savePath: t.save_path,
           importedTo: imported.slice(0, 5),
-          why: `${a.app} copied ${imported.length === 1 ? "it" : `its ${imported.length} files`} into the library and the ${imported.length === 1 ? "copy is" : "copies are"} there.`,
+          why: `${a.app} copied ${videos.length === 1 ? "its video" : `all ${videos.length} of its videos`} into the library, and each library copy is there at exactly the same size.`,
         });
       }
     }
