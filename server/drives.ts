@@ -1199,6 +1199,15 @@ export function createDrives(deps: DrivesDeps) {
         try {
           const named = [req.query.fs, req.body?.fs, req.body?.fromFs, req.body?.toFs].filter((x) => x != null && x !== "").map(String);
           for (const fsName of named) if (!(await allow(req, fsName))) return res.status(403).json({ error: "That drive isn't one of yours." });
+          // A call with no drive named used to reach rclone as ":" and come
+          // back as a 500 ("config name needs a trailing `:`", 2026-12-05).
+          const has = (x: unknown) => x != null && x !== "";
+          const needs: Record<string, boolean> = {
+            "/list": has(req.query.fs), "/download": has(req.query.fs),
+            "/mkdir": has(req.body?.fs), "/delete": has(req.body?.fs), "/rename": has(req.body?.fs), "/upload/init": has(req.body?.fs),
+            "/transfer": has(req.body?.fromFs) && has(req.body?.toFs),
+          };
+          if (needs[req.path] === false) return res.status(400).json({ error: "Choose a drive first." });
           const up = /^\/upload\/([a-f0-9]+)/.exec(req.path);
           if (up && uploads.has(up[1]) && uploads.get(up[1])!.owner !== (await ownerOf(req))) return res.status(403).json({ error: "Not your upload." });
           next();
