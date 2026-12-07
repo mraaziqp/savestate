@@ -10,6 +10,7 @@
 //    link to Plans, and 401 "your password was changed" signs this device out.
 import "./devices.js";
 import "./savesync.js";
+import { sectionOf, openTabs } from "./sections.js";
 
 (() => {
   if (window.__nexusBoot) return;
@@ -127,9 +128,21 @@ import "./savesync.js";
   const profileId = () => { try { return JSON.parse(atob(read().split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).profileId ?? null; } catch { return null; } };
   try {
     const tabs = JSON.parse(localStorage.getItem("nexus_profile_tabs") || "null");
-    if (profileId() && Array.isArray(tabs)) window.__nxAllow = new Set(tabs);
+    if (profileId() && Array.isArray(tabs)) window.__nxAllow = new Set(["home", ...tabs]);
     else localStorage.removeItem("nexus_profile_tabs");
   } catch { /* private mode */ }
+  // The menu (sections.js): which of the five places to show, and which page
+  // each opens for this person. Profiles only get what they may open.
+  window.__nxNavOk = (key) => !window.__nxAllow || openTabs(key, { access: { media: true, games: true } }, window.__nxAllow).length > 0;
+  window.__nxFirst = (key) => {
+    const me = window.__nxMe;
+    if (!window.__nxAllow && me && !me.isAdmin) {
+      if (key === "media") return "media"; // TabGate shows their own videos to people without an invite
+      if (key === "library" && !me.access?.games) return "minigames";
+    }
+    return openTabs(key, me ?? { access: { media: true, games: true } }, window.__nxAllow)[0]?.id ?? key;
+  };
+  window.__nxSec = (tab) => sectionOf(tab) ?? tab;
   // A shared profile link (?profile=...) signs this device in as that profile.
   (async () => {
     const q = new URLSearchParams(location.search);

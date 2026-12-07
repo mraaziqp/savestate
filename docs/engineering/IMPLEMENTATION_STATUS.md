@@ -122,3 +122,4 @@ Not done / found:
 | 14 | Private, verified phone backup | 2 | Done, deployed; needs an iPhone test |
 | 15 | Safe-to-delete flags | 2 | Done, deployed |
 | 16 | Upload limit so downloads can't starve the tunnel | 8 | To do |
+| 17 | Five-place menu, My Cloud, owner Admin page (LAUNCH_READINESS.md) | 12 | Built and tested, not deployed |

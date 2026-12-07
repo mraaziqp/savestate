@@ -9,8 +9,10 @@
 // When it shows a full screen it hides the tab's content (.nxa-gate-on in
 // styles.js) instead of unmounting it, so the shell needs no other change.
 import React, { useState, useEffect, useCallback } from "react";
-import { useStyles, api, token, Icon, Note, goTab } from "./lib.jsx";
+import { useStyles, api, token, Icon, Note, goTab, store } from "./lib.jsx";
 import { openGameSetup } from "./GameSetup.jsx";
+import { PhoneBackup } from "./PhoneBackup.jsx";
+import { sectionOf } from "./sections.js";
 
 const MEDIA_TABS = new Set(["media", "music", "codex", "torrent", "party", "playlists", "gallery", "photos", "matchmaker"]);
 const GAMES_TABS = new Set(["library", "consoles"]);
@@ -29,7 +31,7 @@ function loadEntitlements(force = false) {
   if (loading) return loading;
   if (!force && current && Date.now() - loadedAt < 60_000) return Promise.resolve(current);
   loading = api("/api/plans/me")
-    .then((me) => { current = me; loadedAt = Date.now(); subscribers.forEach((fn) => fn(me)); return me; })
+    .then((me) => { current = me; window.__nxMe = me; loadedAt = Date.now(); subscribers.forEach((fn) => fn(me)); return me; })
     .catch(() => current)
     .finally(() => { loading = null; });
   return loading;
@@ -38,7 +40,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("focus", () => { if (subscribers.size) loadEntitlements(); });
   window.addEventListener("nexus:entitlements-changed", () => { if (subscribers.size) loadEntitlements(true); });
 }
-function useEntitlements() {
+export function useEntitlements() {
   const [me, setMe] = useState(current);
   useEffect(() => {
     subscribers.add(setMe);
@@ -104,8 +106,7 @@ function RequestAccess({ tab }) {
       )}
       {error && <Note kind="bad">{error}</Note>}
       <div className="nxa-row nxa-wrap" style={{ justifyContent: "center" }}>
-        <button className="nxa-btn" onClick={() => goTab("discover")}>Browse Discover</button>
-        <button className="nxa-btn" onClick={() => goTab("myfiles")}>Your own files</button>
+        <button className="nxa-btn" onClick={() => goTab("phonebackup")}>My Cloud</button>
       </div>
     </div>
   );
@@ -115,6 +116,7 @@ function RequestAccess({ tab }) {
 // on a PC needs SaveState for Windows, and nothing used to say so there.
 function GameHint({ tab }) {
   const [app, setApp] = useState("checking");
+  const [hidden, setHidden] = useState(() => store.get("nx_game_hint", "") === "off");
   const u = typeof navigator === "undefined" ? "" : navigator.userAgent;
   const phone = /Android|iPhone|iPad|iPod/i.test(u);
   const android = /Android/i.test(u);
@@ -129,20 +131,19 @@ function GameHint({ tab }) {
       .catch(() => { if (live) setApp("missing"); });
     return () => { live = false; };
   }, [windows]);
-  if (windows && app === "checking") return null;
+  if (hidden || (windows && (app === "checking" || app === "ready"))) return null;
   const setup = <button className="nxa-btn sm primary" onClick={openGameSetup}><Icon name="bolt" size={13} /> Set up games</button>;
   let text;
   if (android) text = <>Retro consoles (NES, SNES, Game Boy, Mega Drive, PS1 and more) play right here with touch controls. PSP, PS2, GameCube and Wii play on this phone in free emulator apps (PPSSPP, NetherSX2, Dolphin): Set up games shows which. The rest stream from the host PC with Moonlight.</>;
   else if (phone) text = <>Retro consoles (NES, SNES, Game Boy, Mega Drive, PS1 and more) play right here with touch controls. PS2, GameCube and other big consoles stream from the host PC with the free Moonlight app.</>;
-  else if (windows && app === "ready") text = <>{appName} is installed: games play here at full speed and keep working offline once downloaded.</>;
   else if (windows && app === "old") text = <>{appName} on this computer needs an update for the newest setup. Run the installer again, or use Set up games.</>;
   else if (windows) text = <><b>Playing offline on this computer needs {appName}</b> (a one-time install). Retro consoles also play right here in the browser without it. Set up games installs it and gets your consoles ready.</>;
   else text = <>Retro consoles play right here in the browser. Bigger consoles need SaveState for Windows or Linux on a computer, or stream from the host with Moonlight.</>;
   return (
     <div className="nxa" style={{ marginBottom: 10 }}>
-      <Note kind={windows && app === "ready" ? "ok" : "info"}>
+      <Note kind="info">
         <span>{text}</span>
-        <span className="nxa-row nxa-wrap" style={{ marginTop: 8 }}>{setup}{tab !== "emulation" && <button className="nxa-btn sm" onClick={() => goTab("emulation")}>What each console needs</button>}</span>
+        <span className="nxa-row nxa-wrap" style={{ marginTop: 8 }}>{setup}{tab !== "emulation" && <button className="nxa-btn sm" onClick={() => goTab("emulation")}>What each console needs</button>}<button className="nxa-btn sm" onClick={() => { store.set("nx_game_hint", "off"); setHidden(true); }}>Got it</button></span>
       </Note>
     </div>
   );
@@ -157,10 +158,14 @@ export function TabGate({ tab }) {
 function TabGateInner({ tab }) {
   useStyles();
   const me = useEntitlements();
+  // The owner's pages: the server refuses their data anyway; this hides the empty page.
+  const ownerOnly = !!me && !me.isAdmin && sectionOf(tab) === "admin" && tab !== "hosts" && tab !== "become-host";
+  useEffect(() => { if (ownerOnly) goTab("home"); }, [ownerOnly]);
+  if (ownerOnly) return <div className="nxa nxa-gate-on" />;
   if (!me || me.isAdmin) return null;
 
   // Inside a household profile: only the tabs the account holder allowed.
-  if (me.profile && !me.profile.tabs.includes(tab)) {
+  if (me.profile && tab !== "home" && !me.profile.tabs.includes(tab)) {
     const open = me.profile.tabs.filter((t) => PROFILE_TABS[t]);
     return (
       <div className="nxa nxa-locked nxa-gate-on">
@@ -187,6 +192,11 @@ function TabGateInner({ tab }) {
         <button className="nxa-btn primary" onClick={() => goTab("plans")}><Icon name="star" /> See plans</button>
       </div>
     );
+  }
+  // People who aren't invited to the host's library still have a Media page: their own videos.
+  if (tab === "media" && !me.access?.media) {
+    return <div className="nxa nxa-gate-on"><PhoneBackup videosOnly />
+      <details className="nxa-card" style={{ marginTop: 12 }}><summary style={{ cursor: "pointer" }}>Have an invite to someone's library?</summary><RequestAccess tab={tab} /></details></div>;
   }
   if (MEDIA_TABS.has(tab) && !me.access?.media) return <RequestAccess tab={tab} />;
   if (GAMES_TABS.has(tab) && !me.access?.games) {

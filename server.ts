@@ -3329,6 +3329,7 @@ const DB_SCHEMA = `
   -- and retried the identical broken schema forever. Confirmed against a clean
   -- PostgreSQL 14 instance.
   ALTER TABLE games ADD COLUMN IF NOT EXISTS core_id TEXT NOT NULL DEFAULT '';
+  ALTER TABLE games ADD COLUMN IF NOT EXISTS file_size BIGINT;
 
   CREATE TABLE IF NOT EXISTS playlists (
     id          TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,

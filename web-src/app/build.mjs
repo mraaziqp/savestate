@@ -429,11 +429,6 @@ shell = patch(shell, "cloud drives title", `cloud:"Cloud Drives",myfiles:"Files"
 
 // My Drives: every member can connect and manage their own cloud drives, at
 // the top of what was "My Storage".
-shell = patch(shell, "my drives", `x==="files"&&(0,e.jsxs)("div",{className:"space-y-8",children:[(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxMyDrives,{})}),(0,e.jsx)(ul,{}),`,
-  `x==="files"&&(0,e.jsxs)("div",{className:"space-y-8",children:[(0,e.jsx)(ul,{}),`,
-  `x==="files"&&(0,e.jsxs)("div",{className:"space-y-8",children:[(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxMyDrives,{})}),(0,e.jsx)(ul,{}),`);
-shell = patch(shell, "my drives label", `{id:"files",icon:Bt,label:"My Drives"`, `{id:"files",icon:Bt,label:"My Storage"`, `{id:"files",icon:Bt,label:"My Drives"`);
-shell = patch(shell, "my drives title", `files:"My Drives",`, `files:"My Files",`, `files:"My Drives",`);
 
 // Household profiles: the Profiles tab, and a menu that offers a profile
 // only what it may open (boot.js sets window.__nxAllow).
@@ -449,8 +444,6 @@ shell = patch(shell, "profile menu filter", `C=(0,s.useCallback)(m=>{if(window._
   shell = patch(shell, "empty games heading", `style:x.length?void 0:{display:"none"},${head}"Games"`, `${head}"Games"`, `style:x.length?void 0:{display:"none"},${head}"Games"`);
   shell = patch(shell, "empty tools heading", `style:A.length?void 0:{display:"none"},${head}"System & Tools"`, `${head}"System & Tools"`, `style:A.length?void 0:{display:"none"},${head}"System & Tools"`);
 }
-shell = patch(shell, "profile bottom bar", `As.filter(m=>!window.__nxAllow||window.__nxAllow.has(m.id)).map(m=>{const c=t===m.id;`,
-  `As.map(m=>{const c=t===m.id;`, `As.filter(m=>!window.__nxAllow||window.__nxAllow.has(m.id)).map(m=>{const c=t===m.id;`);
 
 // Downloads: the downloader setup and health card, for admins, above the downloads.
 shell = patch(shell, "downloader setup", `x==="torrent"&&(0,e.jsxs)(e.Fragment,{children:[Pe("manage_system")&&(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxDownloader,{})}),(0,e.jsx)(vl,{})]})`,
@@ -465,7 +458,6 @@ shell = patch(shell, "phone backup", `x==="phonebackup"&&(0,e.jsx)(s.Suspense,{f
 shell = patch(shell, "page titles", `ai:"SaveState AI",phonebackup`,
   `ql={household:"Profiles",`,
   `ql={ai:"SaveState AI",phonebackup:"Phone Backup",remoteplay:"Remote Play","become-host":"Become a Host",party:"Watch Party",gallery:"Photos",photos:"Photo Booklet",matchmaker:"What to Watch",library:"Games",multiplayer:"Multiplayer",emulation:"Emulation Setup",storage:"Storage",activity:"Activity",settings:"Settings",controller:"Controller",logs:"Logs",profile:"Profile",plans:"Plans & Pricing",music:"Music",household:"Profiles",`);
-shell = patch(shell, "page title names", `media:"Movies & TV",`, `media:"Movies",`, `media:"Movies & TV",`);
 shell = patch(shell, "ebooks title", `codex:"eBooks",`, `codex:"Codex",`, `codex:"eBooks",`);
 
 // Music: the player lives inside the Music page, and the tab area unmounts a
@@ -572,7 +564,6 @@ shell = patch(shell, "library menu", `{id:"library",icon:be,label:"Storage & Lib
   `{id:"connections",icon:xs,label:"Connections",color:"#60a5fa",glow:"rgba(96,165,250,0.25)"},{id:"library",icon:be,label:"Storage & Library",color:"#38bdf8",glow:"rgba(56,189,248,0.25)"}`);
 shell = patch(shell, "library is admin-only in the menu", `library:"manage_system"`,
   `connections:"manage_system"}`, `connections:"manage_system",library:"manage_system"}`);
-shell = patch(shell, "library title", `library:"Storage & Library",`, `ql={connections:"Connections",`, `ql={library:"Storage & Library",connections:"Connections",`);
 shell = patch(shell, "library is known", `"library"`, `"addgames","connections"]`, `"addgames","connections","library"]`);
 // The sidebar's own arrow keys (up/down = next section) ran on every press,
 // even ones the page's navigation had used (boot.js marks those handled): on
@@ -592,7 +583,6 @@ shell = patch(shell, "profiles tab is known", `"remoteplay","ai","household"`, `
 
 // Media first: everyone lands on Movies & TV (client mode used to open Games),
 // and the menu leads with watching, then listening and reading.
-shell = patch(shell, "land on media", `Bs.includes(u)?u:"media"`, `Bs.includes(u)?u:Ft()?"library":"media"`, `Bs.includes(u)?u:"media"`);
 
 // Someone waiting for the host to approve them was sent back to the join
 // screen on every visit, which hid the whole app (their own files, Discover,
@@ -671,22 +661,93 @@ shell = patch(shell, "launcher address list", 'const t=["http://127.0.0.1:17373"
 shell = patch(shell, "section tabs component", "NxSection=(0,s.lazy)",
   "NxPhoneBackup=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.PhoneBackup}))),",
   "NxPhoneBackup=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.PhoneBackup}))),NxSection=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.SectionTabs}))),");
-if (!shell.includes("/*NxSectionBar*/")) {
-  const at = Math.min(...["phonebackup", "gallery", "photos", "myfiles", "files"].map((t) => {
-    const i = shell.indexOf(`x==="${t}"&&`); if (i < 0) throw new Error(`patch "section bar": ${t} page not found`); return i;
-  }));
-  shell = shell.slice(0, at) + `/*NxSectionBar*/["phonebackup","gallery","photos","myfiles","files"].includes(x)&&(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxSection,{tab:x})}),` + shell.slice(at);
-}
+
+// The menu (2026-12-07): five places for everyone and Admin for the owner.
+// sections.js lists the pages inside each; boot.js answers which page a place
+// opens for this person. The old lists (pn, fn, Tr, As) stay in the file, unused,
+// because earlier patches look for their text.
 {
-  const lit = 'c=({gallery:"phonebackup",photos:"phonebackup",files:"myfiles"}[t]??t)===m.id';
-  if (!shell.includes(lit)) {
-    if (!shell.includes("c=t===m.id")) throw new Error('patch "section lit": anchor not found');
-    shell = shell.split("c=t===m.id").join(lit);
-  }
+  const ico = (d) => `p=>(0,e.jsx)("svg",{className:p.className,style:p.style,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":!0,children:(0,e.jsx)("path",{d:"${d}"})})`;
+  const hex = (rgb) => "#" + rgb.split(",").map((n) => Number(n).toString(16).padStart(2, "0")).join("");
+  const item = (id, label, short, rgb, d) => `{id:"${id}",label:"${label}",short:"${short}",color:"${hex(rgb)}",glow:"rgba(${rgb},0.25)",icon:${ico(d)}}`;
+  const nav = [
+    item("home", "Home", "Home", "96,165,250", "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"),
+    item("phonebackup", "My Cloud", "Cloud", "192,132,252", "M7 19a5 5 0 0 1-.6-9.96A6 6 0 0 1 18 10.5 4.3 4.3 0 0 1 17.5 19z"),
+    item("media", "Media", "Media", "34,211,238", "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM10 9v6l5-3z"),
+    item("library", "Gaming", "Games", "244,114,182", "M7 7h10a5 5 0 0 1 5 5v1a4 4 0 0 1-7 2.6L14.5 15h-5l-.5.6A4 4 0 0 1 2 13v-1a5 5 0 0 1 5-5zM7 10v3M5.500 11.500h3M16 11h.01M18 13h.01"),
+    item("account", "My Account", "Account", "52,211,153", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"),
+    item("admin", "Admin", "Admin", "251,191,36", "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"),
+  ].join(",");
+  shell = patch(shell, "nav list", "NxNav=[", "As=[{id:", `NxNav=[${nav}],As=[{id:`);
 }
-shell = patch(shell, "section titles", 'phonebackup:"Photos"', 'phonebackup:"Phone Backup"', 'phonebackup:"Photos"');
-shell = patch(shell, "booklet title", 'photos:"Photos",', 'photos:"Photo Booklet",', 'photos:"Photos",');
-shell = patch(shell, "drives title", ',files:"Files"', ',files:"My Drives"', ',files:"Files"');
+shell = patch(shell, "nav opens a place", "setActiveTab:nxA", "setActiveTab:a,user:n,onOpenDownloadPage:r,onLogout:o,onOpenSearch:i})=>{const[l,d]=",
+  "setActiveTab:nxA,user:n,onOpenDownloadPage:r,onLogout:o,onOpenSearch:i})=>{const a=s.useCallback(m=>nxA(window.__nxFirst?.(m)??m),[nxA]);const[l,d]=");
+shell = patch(shell, "nav items", "NxNav.filter(m=>", "pn.filter(m=>C(m.id))", 'NxNav.filter(m=>m.id==="admin"?y&&!window.__nxAllow:window.__nxNavOk?.(m.id)??!0)');
+shell = patch(shell, "nav no games list", "x=s.useMemo(()=>[],[C])", "x=s.useMemo(()=>fn.filter(m=>C(m.id)),[C])", "x=s.useMemo(()=>[],[C])");
+shell = patch(shell, "nav no tools list", "A=s.useMemo(()=>[],[C])", "A=s.useMemo(()=>Tr.filter(m=>C(m.id)),[C])", "A=s.useMemo(()=>[],[C])");
+shell = patch(shell, "nav heading hidden", 'style:{display:"none"},onClick:()=>E(m=>({...m,media:!m.media}))', "onClick:()=>E(m=>({...m,media:!m.media}))", 'style:{display:"none"},onClick:()=>E(m=>({...m,media:!m.media}))');
+{
+  const lit = "c=(window.__nxSec?.(t)??t)===m.id";
+  const old = 'c=({gallery:"phonebackup",photos:"phonebackup",files:"myfiles"}[t]??t)===m.id';
+  shell = shell.split(old).join(lit).split("c=t===m.id").join(lit);
+  if (!shell.includes(lit)) throw new Error('patch "section lit": anchor not found');
+}
+shell = patch(shell, "nav downloads badge", 'O=m.id==="admin"&&N>0?N:null', 'O=m.id==="torrent"&&N>0?N:null', 'O=m.id==="admin"&&N>0?N:null');
+shell = patch(shell, "nav tagline", 'children:"Cloud, media & games"', 'children:"Media & Games"', 'children:"Cloud, media & games"');
+shell = patch(shell, "readiness is for the owner", "y&&(0,e.jsx)($r,{})", "(0,e.jsx)($r,{})", "y&&(0,e.jsx)($r,{})");
+// Phone bar: the same places, no Search or More (each page has its own).
+shell = patch(shell, "phone bar search gone", '!1&&i&&(0,e.jsxs)("button",{"data-gpnav":"1",onClick:i,', 'i&&(0,e.jsxs)("button",{"data-gpnav":"1",onClick:i,', '!1&&i&&(0,e.jsxs)("button",{"data-gpnav":"1",onClick:i,');
+shell = patch(shell, "phone bar places", "_.map(m=>{/*bar*/", "As.filter(m=>!window.__nxAllow||window.__nxAllow.has(m.id)).map(m=>{", "_.map(m=>{/*bar*/");
+shell = patch(shell, "phone bar labels", 'children:m.short})]},m.id)}),!1&&(0,e.jsxs)("button",{onClick:()=>L(m=>!m)',
+  'children:m.label})]},m.id)}),(0,e.jsxs)("button",{onClick:()=>L(m=>!m)', 'children:m.short})]},m.id)}),!1&&(0,e.jsxs)("button",{onClick:()=>L(m=>!m)');
+shell = patch(shell, "phone bar label size", 'className:`text-[11px] font-bold leading-none relative z-10 ${c?', 'className:`text-[9px] font-bold leading-none relative z-10 ${c?', 'className:`text-[11px] font-bold leading-none relative z-10 ${c?');
+// Arrow keys: from a page inside a place, step to the next place. Enter no
+// longer reopens the place (it would leave the page a button was pressed on).
+shell = patch(shell, "nav keys places", "ee=_.map(X=>X.id),oe=window.__nxSec", 'ee=[...As.map(X=>X.id),"more"],oe=j.current;', "ee=_.map(X=>X.id),oe=window.__nxSec?.(j.current)??j.current;");
+shell = patch(shell, "nav keys current", "const X=ee.includes(oe)?oe:ee[0];", 'const X=ee.includes(oe)?oe:"more";', "const X=ee.includes(oe)?oe:ee[0];");
+shell = patch(shell, "nav keys no drawer", 'else return;const Z=ee[R];a(Z);return}',
+  'else if(v.key==="ArrowUp"){v.preventDefault(),L(!0);return}else if(v.key==="ArrowDown"){v.preventDefault(),L(!1);return}else if(v.key!=="Enter"&&v.key!=="NumpadEnter"&&v.key!==" ")return;const Z=ee[R];Z==="more"?L(Y=>!Y):(a(Z),L(!1));return}',
+  'else return;const Z=ee[R];a(Z);return}');
+shell = patch(shell, "nav keys deps", 'window.removeEventListener("keydown",c)},[a,S,_])', 'window.removeEventListener("keydown",c)},[a]);const P=', 'window.removeEventListener("keydown",c)},[a,S,_]);const P=');
+shell = patch(shell, "nav keys leave selects", 'F.tagName==="SELECT"||F.tagName==="INPUT"', 'return F?F.tagName==="INPUT"', 'return F?F.tagName==="SELECT"||F.tagName==="INPUT"');
+shell = patch(shell, "controller bumpers places", 'Ye=(0,s.useMemo)(()=>["home"', "Ye=(0,s.useMemo)(()=>Bs.filter(u=>Ee||!Da.has(u)),[Ee])",
+  'Ye=(0,s.useMemo)(()=>["home","phonebackup","media","library","account",...Je?["admin"]:[]].filter(u=>u==="admin"||(window.__nxNavOk?.(u)??!0)),[Je])');
+shell = patch(shell, "controller bumpers step", "const J=Ye.indexOf(window.__nxSec", 'const J=Ye.indexOf(x);if(u==="lb"){S(Ye[Math.max(0,J-1)]??Ye[0]??"media"),Et(0);return}if(u==="rb"){S(Ye[Math.min(Ye.length-1,J+1)]??Ye[Ye.length-1]??"media"),Et(0);return}',
+  'const J=Ye.indexOf(window.__nxSec?.(x)??x),nxS=q0=>S(window.__nxFirst?.(q0)??q0);if(u==="lb"){nxS(Ye[Math.max(0,J-1)]??"home"),Et(0);return}if(u==="rb"){nxS(Ye[Math.min(Ye.length-1,J+1)]??"home"),Et(0);return}');
+
+// Pages: Home, My Account, Admin, My videos, and the installed-library
+// manager, which shared the id "library" with Games and so was drawn under
+// everyone's games.
+shell = patch(shell, "new pages known", 'Bs=["home","account","admin","myvideos","storagelib","brain",', 'Bs=["myfiles",', 'Bs=["home","account","admin","myvideos","storagelib","brain","myfiles",');
+shell = patch(shell, "new admin pages", 'Da=new Set(["admin","storagelib","addgames","brain",', 'Da=new Set(["activity",', 'Da=new Set(["admin","storagelib","addgames","brain","activity",');
+shell = patch(shell, "new titles", 'ql={home:"Home"', 'ql={library:"Storage & Library",', 'ql={home:"Home",account:"My Account",admin:"Admin",myvideos:"My videos",storagelib:"Installed library",');
+shell = patch(shell, "land on home", 'Bs.includes(u)?u:"home"}catch{return"home"}', 'Bs.includes(u)?u:"media"}catch{return"media"}', 'Bs.includes(u)?u:"home"}catch{return"home"}');
+shell = patch(shell, "members leave admin pages for home", 'Da.has(x)&&S("home")', 'Da.has(x)&&S("media")', 'Da.has(x)&&S("home")');
+shell = patch(shell, "new page components", "NxHome=(0,s.lazy)", "NxPhoneBackup=(0,s.lazy)(",
+  "NxHome=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.Home}))),NxAccount=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.Account}))),NxAdminHub=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.AdminHub}))),NxPhoneBackup=(0,s.lazy)(");
+shell = patch(shell, "new pages drawn", 'x==="storagelib"&&Pe("manage_system")', 'x==="library"&&(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxLibrary,{})}),',
+  'x==="home"&&(0,e.jsx)(NxHome,{}),x==="account"&&(0,e.jsx)(NxAccount,{}),x==="admin"&&Pe("manage_system")&&(0,e.jsx)(NxAdminHub,{}),x==="myvideos"&&(0,e.jsx)(NxPhoneBackup,{key:"v",videosOnly:!0}),x==="storagelib"&&Pe("manage_system")&&(0,e.jsx)(NxLibrary,{}),');
+// The bar of a section's pages sits above everything, the access gate included.
+{
+  const old = '/*NxSectionBar*/["phonebackup","gallery","photos","myfiles","files"].includes(x)&&(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxSection,{tab:x})}),';
+  shell = shell.replace(old, "");
+  shell = patch(shell, "section bar", "/*NxSectionBar2*/", "(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxGate,{tab:x})}),",
+    "/*NxSectionBar2*/(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxSection,{tab:x})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxGate,{tab:x})}),");
+}
+// Connected drives only: the old storage hub below it offered an uploader
+// that no longer exists and the host's shared folders.
+shell = patch(shell, "connected drives page", 'x==="files"&&(0,e.jsx)(NxMyDrives,{})', 'x==="files"&&(0,e.jsxs)("div",{className:"space-y-8",children:[(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxMyDrives,{})}),(0,e.jsx)(ul,{}),(0,e.jsx)("div",{className:"border-t border-white/[0.06] pt-6",children:(0,e.jsx)(cl,{onNavigate:S})})]})', 'x==="files"&&(0,e.jsx)(NxMyDrives,{})');
+shell = patch(shell, "games header without host load", '" games"]})]}),Je&&', /" games"\]\}\),\(0,e\.jsx\)\("span",\{children:"·"\}\),\(0,e\.jsxs\)\("span",\{children:\[bt\.cpu\.load,"% cpu"\]\}\),\(0,e\.jsx\)\("span",\{children:"·"\}\),\(0,e\.jsxs\)\("span",\{children:\[bt\.memory\.usedPercent,"% ram"\]\}\)\]\}\),Je&&/, '" games"]})]}),Je&&');
+shell = patch(shell, "games inner tabs hidden", 'style:{display:"none"},className:"flex items-center gap-1 p-1 rounded-2xl bg-white/[0.04] border border-white/[0.07] backdrop-blur-sm",children:[(0,e.jsx)("button",{className:"px-4 py-2 rounded-xl bg-white text-black',
+  'className:"flex items-center gap-1 p-1 rounded-2xl bg-white/[0.04] border border-white/[0.07] backdrop-blur-sm",children:[(0,e.jsx)("button",{className:"px-4 py-2 rounded-xl bg-white text-black',
+  'style:{display:"none"},className:"flex items-center gap-1 p-1 rounded-2xl bg-white/[0.04] border border-white/[0.07] backdrop-blur-sm",children:[(0,e.jsx)("button",{className:"px-4 py-2 rounded-xl bg-white text-black');
+shell = patch(shell, "scan and library setup are the owner's", 'style:document.documentElement.dataset.nxAdmin?void 0:{display:"none"},className:"flex items-center gap-2",children:[(0,e.jsxs)("button",{onClick:l,disabled:d,',
+  'className:"flex items-center gap-2",children:[(0,e.jsxs)("button",{onClick:l,disabled:d,', 'style:document.documentElement.dataset.nxAdmin?void 0:{display:"none"},className:"flex items-center gap-2",children:[(0,e.jsxs)("button",{onClick:l,disabled:d,');
+shell = patch(shell, "nav labels left", "hidden md:block relative z-10 text-left text-[13px]", "hidden md:block relative z-10 text-[13px]", "hidden md:block relative z-10 text-left text-[13px]");
+shell = patch(shell, "media title", 'media:"Media"', /media:"Movies(?: & TV)?"/, 'media:"Media"');
+shell = patch(shell, "cloud title", 'phonebackup:"My Cloud"', /phonebackup:"(?:Photos|Phone Backup)"/, 'phonebackup:"My Cloud"');
+shell = patch(shell, "booklet title", 'photos:"Photo albums",', /photos:"(?:Photos|Photo Booklet)",/, 'photos:"Photo albums",');
+shell = patch(shell, "drives title", ',files:"Connected drives"', /,files:"(?:Files|My Drives)"/, ',files:"Connected drives"');
 
 if (shell !== before) writeFileSync(path.join(assets, shellFile), shell);
 

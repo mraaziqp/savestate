@@ -38,6 +38,7 @@ function TierCard({ tier, features, current, pending, onChoose, busy, payable, r
       </div>
       <div className="nxa-price">{priceOf(tier)}{tier.priceCents > 0 && <small>{PERIOD[tier.period] ?? ""}</small>}</div>
       <ul className="nxa-list nxa-grow">
+        {tier.storageLimitGb > 0 && <li><Icon name="cloud" /><span>{tier.storageLimitGb} GB in My Cloud</span></li>}
         {includes.map((f) => <li key={f.key}><Icon name="check" /><span>{f.label}</span></li>)}
         {tier.perks.map((p) => <li key={p}><Icon name="star" /><span>{p}</span></li>)}
         {!includes.length && !tier.perks.length && <li><Icon name="check" /><span>Everything in the free features list below</span></li>}
@@ -139,7 +140,7 @@ function MemberPlans({ plans, me, reloadMe, payments }) {
           </div>
           {!me.isAdmin && (!me.access.media || !me.access.games) && (
             <p className="nxa-sub" style={{ marginTop: 10 }}>
-              The host's own library is shared by invitation, separately from plans. Ask the host for an invite, or request access from the Hosts page.
+              The host's own library is shared by invitation, separately from plans. To ask for access, open Media.
             </p>
           )}
         </div>
@@ -171,6 +172,7 @@ function MemberPlans({ plans, me, reloadMe, payments }) {
       {free.length > 0 && (
         <div className="nxa-card">
           <h3>Included in every plan</h3>
+          {!me?.isAdmin && !me?.access?.media && <p className="nxa-sub">Films, music and books come from the host's own library, which is by invitation.</p>}
           <ul className="nxa-list" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", marginTop: 12 }}>
             {free.map((f) => <li key={f.key}><Icon name="check" /><span><b>{f.label}</b><br /><span className="nxa-dim">{f.description}</span></span></li>)}
           </ul>
@@ -348,7 +350,7 @@ function TierEditor({ tier, count, onSaved, onCancel, onDelete }) {
       period: price === 0 && f.period !== "once" ? "free" : f.period === "free" ? "month" : f.period,
       color: f.color, badge: f.badge, isPublic: f.isPublic, checkoutUrl: f.checkoutUrl,
       maxProfiles: String(f.maxProfiles ?? "").trim() === "" ? null : Number(f.maxProfiles),
-      maxStreams: num(f.maxStreams), introStreams: num(f.introStreams), introDays: num(f.introDays),
+      storageLimitGb: num(f.storageLimitGb), maxStreams: num(f.maxStreams), introStreams: num(f.introStreams), introDays: num(f.introDays),
       perks: f.perksText.split("\n").map((p) => p.trim()).filter(Boolean),
     };
     try {
@@ -374,6 +376,7 @@ function TierEditor({ tier, count, onSaved, onCancel, onDelete }) {
         </div>
         <div className="nxa-field"><label>Badge <i>(optional)</i></label><input className="nxa-input sm" value={f.badge} onChange={set("badge")} maxLength={24} placeholder="Most popular" /></div>
         <div className="nxa-field"><label>Household profiles <i>(blank: no limit)</i></label><input className="nxa-input sm" value={f.maxProfiles ?? ""} onChange={(e) => set("maxProfiles")(e.target.value.replace(/\D/g, "").slice(0, 2))} inputMode="numeric" placeholder="No limit" /></div>
+        <div className="nxa-field"><label>My Cloud storage, GB <i>(blank: only the free allowance)</i></label><input className="nxa-input sm" value={f.storageLimitGb ?? ""} onChange={digits("storageLimitGb", 5)} inputMode="numeric" placeholder="None" /></div>
         <div className="nxa-field"><label>Screens at once <i>(blank: no limit)</i></label><input className="nxa-input sm" value={f.maxStreams ?? ""} onChange={digits("maxStreams", 2)} inputMode="numeric" placeholder="No limit" /></div>
         <div className="nxa-field"><label>Welcome screens <i>(optional: more screens for new members)</i></label><input className="nxa-input sm" value={f.introStreams ?? ""} onChange={digits("introStreams", 2)} inputMode="numeric" placeholder="None" /></div>
         <div className="nxa-field"><label>…for the first <i>(days after sign-up)</i></label><input className="nxa-input sm" value={f.introDays ?? ""} onChange={digits("introDays", 4)} inputMode="numeric" placeholder="90" /></div>

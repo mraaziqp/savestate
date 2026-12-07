@@ -1,35 +1,37 @@
-// One menu entry per area instead of one per page (2026-12-04: the menu had
-// grown to 18 entries, five of them about photos and files). "Photos" holds
-// Phone Backup, the Gallery and the Photo Booklet; "Files" holds Files &
-// Uploads and My Drives. Each page keeps its own tab id, so links still work;
-// this bar sits above them (wired in build.mjs, which also takes the merged
-// pages out of the menu and keeps their group lit in the sidebar).
-import React from "react";
+// The bar above each page: the other pages of the same section (sections.js).
+// Less-used ones sit behind "More"; pages a person can't open aren't offered.
+import React, { useState, useEffect } from "react";
 import { goTab } from "./lib.jsx";
+import { SECTIONS, ADMIN_PAGES, sectionOf, openTabs } from "./sections.js";
+import { useEntitlements } from "./TabGate.jsx";
 
-export const SECTIONS = {
-  photos: { label: "Photos", tabs: [["phonebackup", "Phone Backup"], ["gallery", "Gallery"], ["photos", "Photo Booklet"]] },
-  files: { label: "Files", tabs: [["myfiles", "Files & Uploads"], ["files", "My Drives"]] },
-};
-export const sectionOf = (tab) => Object.values(SECTIONS).find((s) => s.tabs.some(([id]) => id === tab)) ?? null;
+const pill = (on) => ({
+  border: `1px solid ${on ? "#a855f7" : "rgba(255,255,255,.12)"}`, background: on ? "#a855f7" : "rgba(255,255,255,.04)", color: on ? "#fff" : "rgba(244,245,251,.75)",
+  borderRadius: 999, padding: "9px 16px", fontSize: 14, fontWeight: on ? 600 : 500, cursor: on ? "default" : "pointer", whiteSpace: "nowrap", flex: "none",
+});
 
 export function SectionTabs({ tab }) {
-  const section = sectionOf(tab);
-  if (!section) return null;
+  const me = useEntitlements();
+  const [more, setMore] = useState(false);
+  useEffect(() => setMore(false), [tab]);
+  const key = sectionOf(tab);
+  if (!key || !me) return null;
+  if (key === "admin") {
+    if (tab === "admin" || !me.isAdmin) return null;
+    const label = ADMIN_PAGES.flatMap(([, p]) => p).find(([id]) => id === tab)?.[1];
+    return <nav aria-label="Admin" style={{ display: "flex", gap: 10, alignItems: "center", paddingBottom: 14 }}>
+      <button type="button" style={pill(false)} onClick={() => goTab("admin")}>‹ Admin</button><span style={{ color: "rgba(244,245,251,.6)", fontSize: 14 }}>{label}</span></nav>;
+  }
+  const tabs = openTabs(key, me, window.__nxAllow);
+  if (tabs.length < 2 && (tab === "media" || tabs.some((t) => t.id === tab))) return null;
+  const first = tabs.filter((t) => !t.more || t.id === tab);
+  const rest = tabs.filter((t) => t.more && t.id !== tab);
+  const btn = (t) => <button key={t.id} type="button" style={pill(t.id === tab)} aria-current={t.id === tab ? "page" : undefined} onClick={() => t.id !== tab && goTab(t.id)}>{t.label}</button>;
   return (
-    <nav aria-label={section.label} style={{ display: "flex", gap: 6, flexWrap: "wrap", padding: "4px 0 14px", maxWidth: 980 }}>
-      {section.tabs.map(([id, label]) => {
-        const on = id === tab;
-        return (
-          <button key={id} type="button" onClick={() => !on && goTab(id)} aria-current={on ? "page" : undefined}
-            style={{
-              border: `1px solid ${on ? "#a855f7" : "rgba(255,255,255,.12)"}`, background: on ? "#a855f7" : "rgba(255,255,255,.04)",
-              color: on ? "#fff" : "rgba(244,245,251,.75)", borderRadius: 999, padding: "8px 16px", fontSize: 14, fontWeight: on ? 600 : 500, cursor: on ? "default" : "pointer",
-            }}>
-            {label}
-          </button>
-        );
-      })}
+    <nav aria-label={SECTIONS[key].label} style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: -12 }}>
+      {first.map(btn)}
+      {rest.length > 0 && <button type="button" style={{ ...pill(false), borderStyle: "dashed" }} aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Less" : "More"}</button>}
+      {more && rest.map(btn)}
     </nav>
   );
 }

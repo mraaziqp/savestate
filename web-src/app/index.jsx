@@ -50,3 +50,6 @@ export { HostWizard } from "./HostWizard.jsx";
 export { HostSetup } from "./HostSetup.jsx";
 export { PlayTogetherModal } from "./PlayTogetherModal.jsx";
 export { SectionTabs } from "./SectionTabs.jsx";
+export { Home } from "./Home.jsx";
+export { Account } from "./Account.jsx";
+export { AdminHub } from "./AdminHub.jsx";

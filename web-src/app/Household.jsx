@@ -29,7 +29,7 @@ async function switchSession(next, tabs) {
   session.set(PICKED, "1");
   // What the service worker cached for the previous session must not show in this one.
   try { await caches.delete("nexus-api"); } catch { /* no Cache API */ }
-  const first = tabs ? (["media", "music", "codex", "library", "gallery"].find((t) => tabs.includes(t)) ?? "household") : "media";
+  const first = tabs ? (["media", "music", "codex", "library", "gallery"].find((t) => tabs.includes(t)) ?? "household") : "home";
   window.location.href = `/?tab=${first}`;
 }
 

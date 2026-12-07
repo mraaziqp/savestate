@@ -7,7 +7,7 @@
 // so picking the whole camera roll again only sends what is new; that is
 // also how a backup interrupted by a locked screen carries on.
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { useStyles, api, Icon, Note, token } from "./lib.jsx";
+import { useStyles, api, Icon, Note, token, store, goTab } from "./lib.jsx";
 
 const size = (n) => n == null ? "?" : n === 0 ? "0 KB" : n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -79,8 +79,21 @@ async function sendPiece(id, i, blob) {
 }
 
 
+/** "3.2 GB of 50 GB used", or just what's used when there's no practical limit. */
+export function StorageMeter({ used, quota }) {
+  const open = quota >= 1024 ** 4;
+  const pct = quota > 0 ? Math.min(100, (used / quota) * 100) : 0;
+  return (
+    <div>
+      <b>{open ? `${size(used)} used` : quota > 0 ? `${size(used)} of ${size(quota)} used` : "No storage on this account yet"}</b>
+      {!open && quota > 0 && <div className="pb-meter" style={{ height: 8, marginTop: 8 }} role="progressbar" aria-label="Storage used" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${used > 0 ? Math.max(2, pct) : 0}%`, background: pct > 90 ? "#fb7185" : undefined }} /></div>}
+    </div>
+  );
+}
+
 // ── Look ──
 const thumbUrl = (p, big) => `/api/phone/mine/thumb?path=${encodeURIComponent(p)}${big ? "&size=l" : ""}&token=${encodeURIComponent(token())}`;
+const isPic = (f) => f.kind === "photo" || f.kind === "video";
 const binThumbUrl = (id) => `/api/phone/mine/thumb?bin=${encodeURIComponent(id)}&token=${encodeURIComponent(token())}`;
 const browserShows = (name) => /\.(jpe?g|png|gif|webp|avif)$/i.test(name);
 const PB_CSS = `
@@ -106,6 +119,10 @@ const PB_CSS = `
 .pb-tile.sel{outline:3px solid var(--hot);outline-offset:-3px}.pb-tile.sel .pb-tick{background:var(--hot);border-color:var(--hot)}
 .pb-tile .pb-name{font-size:11px;padding:6px;text-align:center;word-break:break-all;color:var(--dim)}
 .pb-bar{position:sticky;bottom:8px;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:rgba(20,22,40,.96);border:1px solid rgba(168,85,247,.4);border-radius:14px;padding:10px 12px;margin-top:10px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.pb-file{display:flex;align-items:center;gap:12px;width:100%;padding:10px 8px;border:0;border-top:1px solid var(--line);background:none;color:inherit;text-align:left;min-height:56px}
+.pb-file:hover{background:rgba(255,255,255,.04)}.pb-file.sel{background:rgba(168,85,247,.16)}
+.pb-file .pb-ic{flex:none;width:42px;height:42px;border-radius:10px;overflow:hidden;display:grid;place-items:center;background:rgba(255,255,255,.06)}.pb-file .pb-ic img{width:100%;height:100%;object-fit:cover}.pb-file .pb-ic .pb-name{font-size:0}
+.pb-file .pb-t{flex:1;min-width:0}.pb-file .pb-t b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .pb-view{position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;flex-direction:column;color:#fff}
 .pb-view-top,.pb-view-bottom{display:flex;align-items:center;gap:8px;padding:10px 12px;flex-wrap:wrap}
 .pb-view-top{justify-content:space-between}.pb-view-bottom{justify-content:center}
@@ -117,7 +134,7 @@ const PB_CSS = `
 .pb-iconbtn:hover{background:rgba(255,255,255,.2)}.pb-iconbtn.danger{color:#fda4af}
 .pb-view input{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:10px;padding:9px 10px;font-size:15px;min-width:0;width:min(420px,70vw)}
 `;
-function usePbStyles() {
+export function usePbStyles() {
   useEffect(() => {
     if (document.getElementById("pb-css")) return;
     const el = document.createElement("style"); el.id = "pb-css"; el.textContent = PB_CSS; document.head.appendChild(el);
@@ -137,11 +154,11 @@ function Ico({ name, size = 16 }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={EXTRA[name]} /></svg>;
 }
 
-function Thumb({ f, thumbs, bin }) {
+export function Thumb({ f, thumbs, bin }) {
   const [bad, setBad] = useState(false);
-  const src = bin ? (thumbs ? binThumbUrl(f.id) : null)
+  const src = !isPic(f) ? null : bin ? (thumbs ? binThumbUrl(f.id) : null)
     : thumbs ? thumbUrl(f.path) : f.kind === "photo" && browserShows(f.name) ? fileUrl(f.path) : null;
-  if (!src || bad) return <span className="pb-name"><Ico name={f.kind === "video" ? "film" : "image"} size={22} /><br />{f.name}</span>;
+  if (!src || bad) return <span className="pb-name"><Ico name={f.kind === "video" ? "film" : f.kind === "audio" ? "music" : f.kind === "file" ? "copy" : "image"} size={22} /><br />{f.name}</span>;
   return <img src={src} alt={f.name} loading="lazy" decoding="async" onError={() => setBad(true)} />;
 }
 
@@ -199,6 +216,10 @@ function Viewer({ list, index, thumbs, onIndex, onClose, onRename, onDelete }) {
           ? (playErr
             ? <div style={{ textAlign: "center", padding: 20 }}><Ico name="film" size={40} /><p>This video can't play in this browser.<br />Download it to watch, or open it on your phone.</p></div>
             : <video key={f.path} src={fileUrl(f.path)} controls playsInline autoPlay poster={thumbs ? thumbUrl(f.path, true) : undefined} onError={() => setPlayErr(true)} />)
+          : f.kind === "audio" ? <audio key={f.path} src={fileUrl(f.path)} controls autoPlay style={{ width: "min(520px,90vw)" }} />
+          : f.kind === "file" ? (/\.(pdf|txt|md|csv)$/i.test(f.name)
+            ? <iframe key={f.path} src={fileUrl(f.path)} title={f.name} style={{ width: "100%", height: "100%", border: 0, background: "#fff" }} />
+            : <div style={{ textAlign: "center", padding: 20 }}><Ico name="copy" size={40} /><p>No preview for this kind of file. Download it to open it.</p></div>)
           : <img key={f.path} src={thumbs ? thumbUrl(f.path, true) : fileUrl(f.path)} alt={f.name} />}
         {index > 0 && <button className="pb-nav" style={{ left: 10 }} onClick={() => go(-1)} aria-label="Previous"><Ico name="left" /></button>}
         {index < list.length - 1 && <button className="pb-nav" style={{ right: 10 }} onClick={() => go(1)} aria-label="Next"><Ico name="right" /></button>}
@@ -222,7 +243,8 @@ function Viewer({ list, index, thumbs, onIndex, onClose, onRename, onDelete }) {
   );
 }
 
-export function PhoneBackup() {
+/** videosOnly: the "My videos" page under Media, the same files with nothing copied. */
+export function PhoneBackup({ videosOnly = false }) {
   useStyles();
   usePbStyles();
   const [mine, setMine] = useState(null);
@@ -230,7 +252,14 @@ export function PhoneBackup() {
   const [msg, setMsg] = useState("");
   const [run, setRun] = useState(null);     // { total, done, bytes, sentBytes, current, note }
   const [results, setResults] = useState([]); // { name, size, state: saved|already|failed, why }
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState(videosOnly ? "video" : "all");
+  const [mode, setMode] = useState(videosOnly ? "photos" : store.get("nx_cloud_view", "photos"));
+  const [folder, setFolder] = useState("");
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState("name");
+  const [moving, setMoving] = useState(false);
+  const inFiles = mode === "files";
+  const pickDoc = useRef(null);
   const [selecting, setSelecting] = useState(false);
   const [sel, setSel] = useState(() => new Set());
   const [view, setView] = useState(null);   // index into `shown`
@@ -248,8 +277,8 @@ export function PhoneBackup() {
   useEffect(() => { load(); }, [load]);
 
   const backup = async (list) => {
-    const files = Array.from(list ?? []).filter((f) => /^(image|video)\//.test(f.type) || /\.(heic|heif|mov|mp4|m4v|jpe?g|png|gif|webp|dng|3gp|webm|avif)$/i.test(f.name));
-    if (!files.length) { setErr("Choose photos or videos."); return; }
+    const files = Array.from(list ?? []).filter((f) => inFiles || /^(image|video)\//.test(f.type) || /\.(heic|heif|mov|mp4|m4v|jpe?g|png|gif|webp|dng|3gp|webm|avif)$/i.test(f.name));
+    if (!files.length) { setErr("Choose photos or videos. Other files go under Files."); return; }
     stop.current = false;
     setResults([]); setErr(""); setMsg("");
     let lock = null;
@@ -264,7 +293,7 @@ export function PhoneBackup() {
       try {
         const chunk = mine?.chunkSize ?? 8 * 1024 * 1024;
         const first = await sha256(await f.slice(0, Math.min(chunk, f.size)).arrayBuffer());
-        const start = await attempt(() => api("/api/phone/mine/start", { method: "POST", body: { name: f.name, size: f.size, lastModified: f.lastModified, firstHash: first } }), (m) => note(f.name, m));
+        const start = await attempt(() => api("/api/phone/mine/start", { method: "POST", body: { name: f.name, size: f.size, lastModified: f.lastModified, firstHash: first, ...(inFiles ? { folder } : {}) } }), (m) => note(f.name, m));
         if (start.already) { out.push({ name: f.name, size: f.size, state: "already", path: start.path }); sentBytes += f.size; continue; }
         const have = new Set(start.received ?? []);
         for (let i = 0; i < start.totalChunks; i++) {
@@ -278,7 +307,7 @@ export function PhoneBackup() {
         out.push({ name: f.name, size: f.size, state: done.verified ? "saved" : "failed", path: done.path, why: done.verified ? "" : "Not confirmed" });
       } catch (e) {
         out.push({ name: f.name, size: f.size, state: "failed", why: e.message });
-        if (e.status === 507) { setErr(e.message); break; }
+        if (e.status === 507 || e.data?.quota) { setErr(e.message); break; }
       }
       setResults([...out]);
     }
@@ -288,9 +317,39 @@ export function PhoneBackup() {
     load(true);
   };
 
-  const files = mine?.files ?? [];
+  const everything = mine?.files ?? [];
+  // Photos shows every picture and video wherever it's kept; Files shows folders.
+  const files = useMemo(() => everything.filter(isPic), [everything]);
   const counts = useMemo(() => ({ all: files.length, photo: files.filter((f) => f.kind === "photo").length, video: files.filter((f) => f.kind === "video").length }), [files]);
-  const shown = useMemo(() => filter === "all" ? files : files.filter((f) => f.kind === filter), [files, filter]);
+  const folders = useMemo(() => (mine?.folders ?? []).filter((x) => (folder ? x.startsWith(`${folder}/`) : true) && !x.slice(folder ? folder.length + 1 : 0).includes("/")), [mine, folder]);
+  const shown = useMemo(() => {
+    if (!inFiles) return filter === "all" ? files : files.filter((f) => f.kind === filter);
+    const need = q.trim().toLowerCase();
+    const list = need ? everything.filter((f) => f.name.toLowerCase().includes(need)) : everything.filter((f) => f.folder === folder);
+    const ext = (n) => n.slice(n.lastIndexOf(".") + 1).toLowerCase();
+    return [...list].sort((a, b) => sort === "new" ? b.mtime - a.mtime : sort === "big" ? b.size - a.size : (sort === "type" ? ext(a.name).localeCompare(ext(b.name)) : 0) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }, [everything, files, filter, inFiles, folder, q, sort]);
+  const setView2 = (m) => { setMode(m); store.set("nx_cloud_view", m); setView(null); setShow(240); endSelect(); };
+  const newFolder = async () => {
+    const n = window.prompt("Name the new folder");
+    if (!n?.trim()) return;
+    try { await api("/api/phone/mine/folder", { method: "POST", body: { folder: [folder, n.trim()].filter(Boolean).join("/") } }); setErr(""); await load(true); } catch (e) { setErr(e.message); }
+  };
+  const moveTo = async (to) => {
+    setWorking(true);
+    try { const r = await api("/api/phone/mine/move", { method: "POST", body: { paths: selected.map((f) => f.path), folder: to } }); setMsg(`${r.moved} moved to ${to || "Files"}.`); setMoving(false); endSelect(); await load(true); }
+    catch (e) { setErr(e.message); } finally { setWorking(false); }
+  };
+  const removeFolder = async () => {
+    const inside = everything.filter((f) => f.folder === folder || f.folder?.startsWith(`${folder}/`));
+    if (!window.confirm(`Delete the folder "${folder.split("/").pop()}"${inside.length ? ` and the ${inside.length} file${inside.length === 1 ? "" : "s"} in it? Files go to Recently deleted for 30 days.` : "?"}`)) return;
+    setWorking(true);
+    try {
+      for (let i = 0; i < inside.length; i += 1000) await api("/api/phone/mine/delete", { method: "POST", body: { paths: inside.slice(i, i + 1000).map((f) => f.path) } });
+      await api("/api/phone/mine/folder/remove", { method: "POST", body: { folder } });
+      setFolder(folder.split("/").slice(0, -1).join("/")); await load(true);
+    } catch (e) { setErr(e.message); } finally { setWorking(false); }
+  };
   const months = useMemo(() => {
     const m = new Map();
     shown.slice(0, show).forEach((f, i) => m.set(f.month, [...(m.get(f.month) ?? []), [f, i]]));
@@ -343,29 +402,24 @@ export function PhoneBackup() {
     <div className="nxa nxa-page" style={{ paddingBottom: 8, maxWidth: 980 }}>
       <div className="nxa-card pb-hero">
         <div className="nxa-card-head" style={{ marginBottom: 10 }}>
-          <div><h3>Keep your photos and videos safe</h3>
-            <p className="nxa-sub">Save them to SaveState, then free up space on your phone. Only you can see them.</p></div>
+          <div><h3>{videosOnly ? "My videos" : inFiles ? "Your files, anywhere" : "Free up space on your phone"}</h3>
+            <p className="nxa-sub">{inFiles ? "Documents, music, anything. Open them on any device." : videosOnly ? "The videos you've saved play here on any device." : "Save photos and videos here, then delete them from your phone."} Only you can see them in SaveState.</p></div>
+          {!videosOnly && <div className="nxa-tabs" style={{ minWidth: 190 }}><button className={!inFiles ? "on" : ""} aria-pressed={!inFiles} onClick={() => setView2("photos")}>Photos</button><button className={inFiles ? "on" : ""} aria-pressed={inFiles} onClick={() => setView2("files")}>Files</button></div>}
         </div>
-        {mine && (
-          <div className="pb-stats">
-            <div className="pb-stat"><b>{counts.photo}</b><span>photos</span></div>
-            <div className="pb-stat"><b>{counts.video}</b><span>videos</span></div>
-            <div className="pb-stat" style={{ flex: 1, minWidth: 160 }}><b>{size(used)}</b><span>saved · room for about {size(room)} more</span>
-              <div className="pb-meter"><i style={{ width: `${used + room > 0 ? Math.max(2, (used / (used + room)) * 100) : 0}%` }} /></div></div>
-          </div>
-        )}
+        {mine && <div style={{ marginBottom: 14 }}><StorageMeter used={mine.usedBytes ?? used} quota={mine.quotaBytes ?? 1024 ** 4} /></div>}
 
+        <input ref={pickDoc} type="file" multiple hidden onChange={(e) => { const l = [...e.target.files]; e.target.value = ""; backup(l); }} />
         <input ref={pick} type="file" multiple hidden accept="image/*,video/*,image/heic,image/heif,.heic,.heif,.mov,.mp4"
-          onChange={(e) => { const l = e.target.files; e.target.value = ""; backup(l); }} />
+          onChange={(e) => { const l = [...e.target.files]; e.target.value = ""; backup(l); }} />
         {!run ? (
           <div className={`pb-drop${over ? " over" : ""}`} role="button" tabIndex={0}
-            onClick={() => room > 0 && pick.current?.click()} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && room > 0) { e.preventDefault(); pick.current?.click(); } }}
+            onClick={() => room > 0 && (inFiles ? pickDoc : pick).current?.click()} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && room > 0) { e.preventDefault(); (inFiles ? pickDoc : pick).current?.click(); } }}
             onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); if (room > 0) backup(e.dataTransfer.files); }}
             aria-disabled={room === 0} style={room === 0 && mine ? { opacity: .5, cursor: "not-allowed" } : undefined}>
             <span style={{ color: "var(--hot)" }}><Ico name="upload" size={34} /></span>
-            <b>Choose photos and videos</b>
-            <span className="nxa-sub" style={{ margin: 0 }}>Tap here and pick from your camera roll{typeof window !== "undefined" && window.matchMedia?.("(pointer:fine)").matches ? ", or drop files here" : ""}. Anything already saved is skipped.</span>
+            <b>{inFiles ? `Add files${folder ? ` to ${folder.split("/").pop()}` : ""}` : videosOnly ? "Add videos" : "Choose photos and videos"}</b>
+            <span className="nxa-sub" style={{ margin: 0 }}>{inFiles ? "Tap here to choose" : "Tap here and pick from your camera roll"}{typeof window !== "undefined" && window.matchMedia?.("(pointer:fine)").matches ? ", or drop files here" : ""}. Anything already saved is skipped.</span>
           </div>
         ) : (
           <div style={{ background: "rgba(0,0,0,.25)", borderRadius: 14, padding: 14 }}>
@@ -378,13 +432,13 @@ export function PhoneBackup() {
             <button className="nxa-btn" onClick={() => { stop.current = true; }}><Icon name="x" /> Stop after this file</button>
           </div>
         )}
-        {mine && room === 0 && <div style={{ marginTop: 10 }}><Note kind="bad">The host has no room left for backups. Ask the host to free some space.</Note></div>}
+        {mine && room === 0 && <div style={{ marginTop: 10 }}><Note kind="warn">{mine.hostFull ? "SaveState is out of space for new uploads right now. Everything you've saved is safe." : <>Your storage is full. Everything you've saved is safe. <button className="nxa-link" onClick={() => goTab("plans")}>See plans</button></>}</Note></div>}
         {err && <div style={{ marginTop: 10 }}><Note kind="bad">{err}</Note></div>}
 
         {!run && results.length > 0 && (
           <div style={{ marginTop: 14 }}>
             {failed.length === 0
-              ? <Note kind="ok"><b>All {safeCount} are saved and checked.</b> You can delete them from your phone. (In the Photos app, also empty "Recently Deleted" to get the space back.)</Note>
+              ? <Note kind="ok"><b>All {safeCount} are saved and checked.</b> {inFiles ? "They're on every device you sign in to." : "You can delete them from your phone. (In the Photos app, also empty \"Recently Deleted\" to get the space back.)"}</Note>
               : <Note kind="warn"><b>{safeCount} of {results.length} are saved and checked</b> and safe to delete from your phone. <b>{failed.length} did not finish: keep {failed.length === 1 ? "it" : "them"} on your phone</b> and choose {failed.length === 1 ? "it" : "them"} again.</Note>}
             <details style={{ marginTop: 8 }}>
               <summary className="nxa-sub" style={{ cursor: "pointer" }}>Show each file</summary>
@@ -406,13 +460,19 @@ export function PhoneBackup() {
 
       <div className="nxa-card">
         <div className="pb-tools">
-          <div className="nxa-row" style={{ gap: 6, flexWrap: "wrap" }}>
+          {inFiles ? (
+            <div className="nxa-row" style={{ gap: 6, flexWrap: "wrap", flex: 1 }}>
+              <input className="nxa-input sm" style={{ flex: "1 1 160px", width: "auto" }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search everything" aria-label="Search your files" />
+              <select className="nxa-input sm" style={{ width: "auto" }} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort"><option value="name">Name</option><option value="new">Newest</option><option value="big">Biggest</option><option value="type">Type</option></select>
+              <button className="nxa-btn sm" onClick={newFolder}><Icon name="folder" /> New folder</button>
+            </div>
+          ) : videosOnly ? <span className="nxa-dim">{counts.video} video{counts.video === 1 ? "" : "s"}</span> : <div className="nxa-row" style={{ gap: 6, flexWrap: "wrap" }}>
             {[["all", "All"], ["photo", "Photos"], ["video", "Videos"]].map(([k, l]) => (
               <button key={k} className={`pb-chip${filter === k ? " on" : ""}`} onClick={() => { setFilter(k); setShow(240); }}>{l} {counts[k]}</button>
             ))}
-          </div>
+          </div>}
           <div className="nxa-row" style={{ gap: 6 }}>
-            {files.length > 0 && (selecting
+            {shown.length > 0 && (selecting
               ? <button className="nxa-btn sm" onClick={endSelect}>Done</button>
               : <button className="nxa-btn sm" onClick={() => setSelecting(true)}><Icon name="check" /> Select</button>)}
             <button className="nxa-btn sm" onClick={() => load(true)} aria-label="Refresh"><Icon name="refresh" /></button>
@@ -421,6 +481,21 @@ export function PhoneBackup() {
         {msg && <div style={{ marginBottom: 10 }}><Note kind="ok">{msg}</Note></div>}
 
         {!mine ? <p className="nxa-sub"><Icon name="spinner" /> Loading…</p>
+          : inFiles ? (
+            <>
+              {!q && folder && <div className="nxa-row nxa-wrap" style={{ justifyContent: "space-between", padding: "4px 0 10px" }}>
+                <div className="nxa-row nxa-wrap" style={{ gap: 6 }}><button className="nxa-link" onClick={() => { setFolder(""); endSelect(); }}>Files</button>
+                  {folder.split("/").map((p, i, a) => <React.Fragment key={i}><span className="nxa-faint">›</span>{i === a.length - 1 ? <b>{p}</b> : <button className="nxa-link" onClick={() => { setFolder(a.slice(0, i + 1).join("/")); endSelect(); }}>{p}</button>}</React.Fragment>)}</div>
+                <button className="nxa-btn sm danger" disabled={working} onClick={removeFolder}><Icon name="trash" /> Delete folder</button></div>}
+              {!q && folders.map((x) => <button key={x} className="pb-file" onClick={() => { setFolder(x); endSelect(); }}><span className="pb-ic" style={{ color: "var(--acc)" }}><Icon name="folder" size={20} /></span><span className="pb-t"><b>{x.split("/").pop()}</b></span><Ico name="right" /></button>)}
+              {shown.slice(0, show).map((f, i) => (
+                <button key={f.path} className={`pb-file${sel.has(f.path) ? " sel" : ""}`} aria-pressed={selecting ? sel.has(f.path) : undefined} onClick={() => selecting ? toggle(f.path) : setView(i)}>
+                  <span className="pb-ic"><Thumb f={f} thumbs={mine.thumbs} /></span>
+                  <span className="pb-t"><b>{f.name}</b><span className="nxa-faint" style={{ fontSize: 12.5 }}>{size(f.size)} · {dateOf(f)}{q && f.folder ? ` · ${f.folder}` : ""}</span></span>
+                  {selecting && sel.has(f.path) && <Icon name="check" />}
+                </button>))}
+              {!shown.length && !(folders.length && !q) && <p className="nxa-sub" style={{ textAlign: "center", padding: "26px 10px" }}>{q ? "Nothing called that." : folder ? "This folder is empty." : "No files yet. Add some above."}</p>}
+            </>)
           : !shown.length ? (
             <div style={{ textAlign: "center", padding: "28px 10px" }} className="nxa-sub">
               <Ico name="image" size={36} /><p style={{ margin: "8px 0 0" }}>{files.length ? "Nothing of this kind yet." : "Nothing saved yet. Choose some photos above to start."}</p>
@@ -454,9 +529,12 @@ export function PhoneBackup() {
             <b>{sel.size} selected</b>
             <div className="nxa-row" style={{ gap: 6, flexWrap: "wrap" }}>
               <button className="nxa-btn sm" onClick={() => setSel(new Set(shown.map((f) => f.path)))}>Select all {shown.length}</button>
+              <button className="nxa-btn sm" disabled={!selected.length || working} onClick={() => setMoving(!moving)}><Icon name="folder" /> Move</button>
               <button className="nxa-btn sm" disabled={!selected.length} onClick={() => downloadMany(selected)}><Icon name="down" /> Download</button>
               <button className="nxa-btn sm danger" disabled={!selected.length || working} onClick={() => remove(selected)}>{working ? <Icon name="spinner" /> : <Icon name="trash" />} Delete</button>
             </div>
+            {moving && selected.length > 0 && <div className="nxa-row nxa-wrap" style={{ width: "100%", gap: 6, maxHeight: 180, overflow: "auto" }}><span className="nxa-dim">Move to:</span>
+              {["", ...(mine?.folders ?? [])].map((x) => <button key={x} className="nxa-btn sm" disabled={working} onClick={() => moveTo(x)}>{x || "Files"}</button>)}</div>}
           </div>
         )}
       </div>
@@ -493,11 +571,13 @@ export function PhoneBackup() {
       )}
 
       <details className="nxa-card">
-        <summary style={{ cursor: "pointer", fontWeight: 600 }}>How it keeps your photos safe</summary>
+        <summary style={{ cursor: "pointer", fontWeight: 600 }}>How your files are kept</summary>
         <ul className="nxa-sub" style={{ margin: "10px 0 0", paddingLeft: 18, lineHeight: 1.6, listStyle: "disc", display: "grid", gap: 6 }}>
           <li>Each file is sent in pieces, and every piece is checked on arrival. Then the host reads the whole saved file back and checks it again. Only after that does it say "safe to delete".</li>
           <li>Nothing is ever overwritten. Two different photos with the same name are both kept.</li>
-          <li>They are kept on the host's computer, not on Google or iCloud. Only you can see them in SaveState.</li>
+          <li>Files are kept on SaveState's own disks in South Africa, with a second copy on another disk made soon after you upload. Both disks are in one place, so keep another copy of anything you could never replace.</li>
+          <li>Only you can see them in SaveState. They are not encrypted on the disks, so the person who runs SaveState could technically open them.</li>
+          <li>Your phone doesn't upload in the background: keep this page open while it works.</li>
           <li>Deleting here first moves things to Recently deleted for 30 days.</li>
           <li>iPhones sometimes hand over a converted copy (a JPG instead of HEIC, or a smaller video). Before deleting a whole camera roll, back up one video and open it here to check you're happy with the quality.</li>
         </ul>

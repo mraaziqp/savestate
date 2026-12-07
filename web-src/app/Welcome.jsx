@@ -10,9 +10,9 @@ import { useStyles, api, store, Icon, Note, money, PERIOD } from "./lib.jsx";
 import { AuthForm } from "./AuthForm.jsx";
 
 const POINTS = [
-  { icon: "film", title: "Movies and shows", text: "Stream in the browser on any device. Pick up where you left off, with subtitles and adaptive quality." },
-  { icon: "music", title: "Music, books and photos", text: "One library for everything you own, not five different apps." },
-  { icon: "game", title: "Games, when you want them", text: "Bring your own game library and play with cloud saves, or join a friend's host." },
+  { icon: "cloud", title: "Free up your phone", text: "Save your photos, videos and files here, then open them on any device." },
+  { icon: "film", title: "Watch your own videos anywhere", text: "Everything you save plays in the browser. Got an invite? Your host's library opens too." },
+  { icon: "game", title: "Play", text: "Mini games right away, and your own retro games in the browser." },
 ];
 
 function inviteFromUrl() {
@@ -62,9 +62,9 @@ export function Welcome() {
       <div className="nxa-welcome-in">
         <div>
           <div className="nxa-brand"><span><Icon name="game" size={20} /></span> SaveState</div>
-          <h1>Your movies, music and games. One place, any screen.</h1>
+          <h1>Your photos, files and games. One place, any screen.</h1>
           <p className="nxa-welcome-lede">
-            A private media and games hub{host?.name ? <>, hosted by <b style={{ color: "#fff" }}>{host.name}</b></> : null}. Sign in to start watching, or create an account and ask the host for access.
+            Make room on your phone and keep everything within reach. Free to start.
           </p>
           <div className="nxa-points">
             {POINTS.map((p) => (

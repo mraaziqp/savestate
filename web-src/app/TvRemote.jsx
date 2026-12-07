@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useStyles, api, token, goTab, Note } from "./lib.jsx";
 
+// The floating badge is for TVs (and while a phone is connected); elsewhere it opens from My Account.
+const IS_TV = typeof navigator !== "undefined" && /SMART-TV|SmartTV|Tizen|Web0S|WebOS|GoogleTV|Android TV|BRAVIA|AFT[A-Z]|CrKey|HbbTV/i.test(navigator.userAgent);
+
 // Haptic feedback helper
 const vibrate = (ms = 25) => {
   try {
@@ -1716,6 +1719,7 @@ export function TvDisplayListener({ onOpenRemote }) {
   const [qrData, setQrData] = useState(null);
   const [controllerCount, setControllerCount] = useState(0);
   const [showPairModal, setShowPairModal] = useState(false);
+  useEffect(() => { const open = () => setShowPairModal(true); window.addEventListener("nexus:pair-remote", open); return () => window.removeEventListener("nexus:pair-remote", open); }, []);
   const [isIdle, setIsIdle] = useState(false);
   // Never over a game: every key pressed while playing woke the badge, so it
   // kept flashing in the corner of the picture (2026-11-09).
@@ -1951,7 +1955,7 @@ export function TvDisplayListener({ onOpenRemote }) {
             } else if (btn === "START") {
               if (window.__nxGamepadNav) window.__nxGamepadNav("home", {});
             } else if (btn === "SELECT") {
-              goTab("games");
+              goTab("library");
             }
           } else if (msg.type === "input") {
             // Search / text input
@@ -2047,7 +2051,7 @@ export function TvDisplayListener({ onOpenRemote }) {
       )}
 
       {/* Sleek Floating TV Remote Badge in bottom corner (auto-fades during video playback) */}
-      <div
+      {(controllerCount > 0 || IS_TV) && <div
         onClick={() => setShowPairModal(true)}
         style={{
           position: "fixed",
@@ -2089,7 +2093,7 @@ export function TvDisplayListener({ onOpenRemote }) {
         {controllerCount > 0 && (
           <span style={{ background: "#059669", borderRadius: "50%", width: 8, height: 8 }} />
         )}
-      </div>
+      </div>}
 
       {/* TV Pairing Modal with Big Interactive QR Code */}
       {showPairModal && (
