@@ -31,6 +31,7 @@ import { createPlanLimits } from "./server/planlimits.ts";
 import { createHotCache } from "./server/hotcache.ts";
 import { createAdminPeople } from "./server/adminpeople.ts";
 import { createGameMode } from "./server/game-mode.ts";
+import { createCloudPlan } from "./server/cloud-plan.ts";
 import { createPayfast } from "./server/payfast.ts";
 import { createDrives } from "./server/drives.ts";
 import { createVideoPrep } from "./server/videoprep.ts";
@@ -6204,11 +6205,9 @@ async function startServer() {
     "/api/music/cover",
     "/api/codex/books/",        // ebook file/cover serving
     "/api/photos/",             // photo serving
-    "/api/storage/public/",     // public storage files
     "/api/storage/download/",   // file downloads
     "/api/media/img-proxy",     // external image proxy (TMDB/etc — no sensitive data)
     "/api/daemon/stream",       // SSE — sends token as ?token= query param (EventSource can't set headers)
-    "/api/shared-folders",      // share listing — auth checked per-share inside handler
     "/api/social/groups/",      // SSE group chat streams
     "/api/media/upload",        // upload — auth + privilege checked inside handler (stream must not be blocked here)
     "/api/hosts/public-listings", // marketplace — public read, no login needed
@@ -6933,8 +6932,19 @@ async function startServer() {
     log: (level, msg) => log(level, msg, "security"),
   }).register(app);
 
+  // My Cloud: allowances and the owner's storage page (server/cloud-plan.ts).
+  let myCloud: ReturnType<typeof registerPhoneBackup> | null = null;
+  const cloudPlan = createCloudPlan({
+    persistDir: PERSIST_DIR, query: dbRows, tierOf: (c) => tiers.tierOf(c), tiers: () => tiers.all(),
+    overview: () => { if (!myCloud) throw new Error("still starting"); return myCloud.overview(); },
+    recover: () => { if (!myCloud) throw new Error("still starting"); return myCloud.recover(); },
+    log: (level, msg) => log(level as any, msg, "cloud"),
+  });
+  cloudPlan.register(app);
+
   // Card / EFT payments for tiers (server/payfast.ts).
   createPayfast({
+    saleBlock: (tier) => cloudPlan.saleBlock(tier),
     query: dbRows, dbUp: () => !!pool && dbConnected,
     callerOf: (req) => access.callerOf(req),
     tierById: (id) => tiers.tierById(id),
@@ -16736,14 +16746,10 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
   });
   const resendKey = () => process.env.RESEND_API_KEY ?? "";
 
-  // How many of the 100 free-storage places are left (the sign-up form says so).
-  let freePlacesLeft: { at: number; n: number | null } = { at: 0, n: null };
   app.get("/api/auth/config", async (_req, res) => {
-    if (pool && dbConnected && Date.now() - freePlacesLeft.at > 60_000) {
-      const r = await pool.query("SELECT count(*)::int AS n FROM free_storage_grants").catch(() => null);
-      if (r) freePlacesLeft = { at: Date.now(), n: Math.max(0, 100 - Number(r.rows[0]?.n ?? 0)) };
-    }
-    res.json({ emailReset: !!resendKey(), minPassword: MIN_PASSWORD, signUpOpen: process.env.NEXUS_SIGNUP !== "closed", freeStorage: { gb: 50, places: 100, left: freePlacesLeft.n } });
+    // What a new account gets, and only while the disks can back it.
+    const left = await Promise.race([cloudPlan.left().catch(() => 0), new Promise<number>((r) => setTimeout(() => r(0), 2000))]);
+    res.json({ emailReset: !!resendKey(), minPassword: MIN_PASSWORD, signUpOpen: process.env.NEXUS_SIGNUP !== "closed", freeStorageGb: left > 0 ? cloudPlan.settings().freeGb : 0 });
   });
 
   const lookupLimiter = rateLimit({
@@ -16800,7 +16806,7 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
       );
       const u = r.rows[0];
       // One of the first 100 sign-ups: 50 GB of free online storage.
-      if (await grantFreeStorage(String(u.id))) log("INFO", `${u.username} gets the free 50 GB of online storage (one of the first ${FREE_STORAGE_PLACES} sign-ups)`, "auth");
+      // Free storage is given when My Cloud is first opened (server/cloud-plan.ts).
       // A brand-new host (installed with install.sh): the very first account
       // is the person who set it up, so it owns the host.
       const only = await pool.query("SELECT count(*)::int AS n FROM users").then((x) => x.rows[0]?.n).catch(() => null);
@@ -28995,90 +29001,14 @@ Loop
   // storage" -- an upgrade that bought them nothing, because nothing read the
   // tier. Tiers are the same three the admin API already accepts
   // (free/pro/unlimited, see the user_tier update route).
-  // Online storage (2026-10-28, the owner's rule): it isn't given to every
-  // account. A plan's own storage (Plans page) comes first; the old pro and
-  // unlimited tiers keep theirs; on the free plan only the first 100 people
-  // who signed up have 50 GB (free_storage_grants), everyone else none.
-  const FREE_STORAGE_GB = 50;
-  const FREE_STORAGE_PLACES = 100;
-  const STORAGE_QUOTA_BY_TIER: Record<string, number> = {
-    free:      0,
-    pro:       512 * 1024 ** 3,
-    unlimited: 4   * 1024 ** 4,
-  };
-  /** Gives a new account one of the 100 free-storage places while any are left. */
-  async function grantFreeStorage(userId: string): Promise<boolean> {
-    if (!pool || !dbConnected) return false;
-    const c = await pool.connect().catch(() => null);
-    if (!c) return false;
-    try {
-      await c.query("BEGIN");
-      // One sign-up at a time, so two at once can't both take place 100.
-      await c.query("SELECT pg_advisory_xact_lock(4207501)");
-      const r = await c.query(
-        "INSERT INTO free_storage_grants (user_id) SELECT $1 WHERE (SELECT count(*) FROM free_storage_grants) < $2 ON CONFLICT DO NOTHING RETURNING user_id",
-        [userId, FREE_STORAGE_PLACES]);
-      await c.query("COMMIT");
-      _tierCache.delete(userId);
-      return (r.rowCount ?? 0) > 0;
-    } catch { await c.query("ROLLBACK").catch(() => {}); return false; } finally { c.release(); }
-  }
-
-  // Small cache: the quota is consulted on every upload and every quota poll,
-  // and a per-request SELECT for a value that changes rarely is wasteful.
-  const _tierCache = new Map<string, { tier: string; ts: number; free?: boolean }>();
-  const TIER_CACHE_TTL_MS = 60_000;
-  // Entries expire logically but were never removed, so the map grew by one
-  // entry per distinct user for the life of the process. Small per entry, but
-  // this is a server meant to run for weeks. Sweep expired keys periodically,
-  // and cap the size so a burst of unique users cannot balloon it between
-  // sweeps.
-  const TIER_CACHE_MAX = 5_000;
-  setInterval(() => {
-    const now = Date.now();
-    for (const [k, v] of _tierCache) {
-      if (now - v.ts >= TIER_CACHE_TTL_MS) _tierCache.delete(k);
-    }
-  }, 5 * 60_000).unref?.();
-
+  // Allowances live in server/cloud-plan.ts now; this asks it for a user.
   async function getUserStorageQuota(userId: string): Promise<number> {
-    // A PIN/host session has no row in users; it is the host owner, so it is
-    // not quota-limited in any meaningful sense. Checked BEFORE the database
-    // branch on purpose: gating it on dbConnected capped the owner at the free
-    // tier whenever the DB was unreachable, which is exactly when the host is
-    // most likely to be running standalone.
-    if (userId === "host") return STORAGE_QUOTA_BY_TIER.unlimited;
-
-    let tier = "free";
-    let free = false;
-    const cached = _tierCache.get(userId);
-    if (cached && Date.now() - cached.ts < TIER_CACHE_TTL_MS) {
-      tier = cached.tier;
-      free = !!cached.free;
-    } else if (pool && dbConnected) {
-      const r = await pool.query("SELECT u.user_tier, u.role, EXISTS (SELECT 1 FROM free_storage_grants g WHERE g.user_id = u.id::text) AS free FROM users u WHERE u.id=$1", [userId]).catch(() => null);
-      const row = r?.rows?.[0];
-      if (row) {
-        tier = ['admin', 'superadmin', 'ultra_admin'].includes(row.role ?? '')
-          ? "unlimited"
-          : String(row.user_tier ?? "free");
-        free = !!row.free;
-      }
-      // Hard cap as a backstop between sweeps: drop the oldest insertion,
-      // which Map iteration order gives us for free.
-      if (_tierCache.size >= TIER_CACHE_MAX) {
-        const oldest = _tierCache.keys().next().value;
-        if (oldest !== undefined) _tierCache.delete(oldest);
-      }
-      _tierCache.set(userId, { tier, ts: Date.now(), free });
-    }
-    // Note: with no DB the tier is unknown, so this deliberately falls back to
-    // the free-tier quota rather than assuming a paid one.
-    if (tier === "unlimited") return STORAGE_QUOTA_BY_TIER.unlimited;
-    const plan = tiers.tierById(tier);
-    if (plan?.storageLimitGb != null) return plan.storageLimitGb * 1024 ** 3;
-    if (STORAGE_QUOTA_BY_TIER[tier]) return STORAGE_QUOTA_BY_TIER[tier];
-    return free ? FREE_STORAGE_GB * 1024 ** 3 : 0;
+    if (userId === "host") return (await cloudPlan.allowance({ host: true })).quotaBytes;
+    const r = await dbRows("SELECT role, user_tier, tier_expires_at FROM users WHERE id::text=$1", [userId]);
+    const u = r?.[0];
+    if (!u) return 0;
+    return (await cloudPlan.allowance({ userId, admin: ["admin", "superadmin", "ultra_admin"].includes(u.role ?? ""), tier: u.user_tier,
+      tierExpiresAt: u.tier_expires_at ? new Date(u.tier_expires_at).getTime() : null })).quotaBytes;
   }
 
   async function getUserStorageUsed(userId: string): Promise<number> {
@@ -29103,7 +29033,7 @@ Loop
     const used = await getUserStorageUsed(auth.userId);
     const quota = await getUserStorageQuota(auth.userId);
     res.json({ ok: true, used, quota, usedMB: Math.round(used / 1e6), quotaGB: Math.round(quota / 1024 ** 3), pct: quota > 0 ? Math.round((used / quota) * 100) : 0,
-      note: quota > 0 ? null : `Online storage isn't included with this account. The first ${FREE_STORAGE_PLACES} sign-ups have ${FREE_STORAGE_GB} GB free; a plan with storage adds it.` });
+      note: quota > 0 ? null : "Your account doesn't include storage yet." });
   });
 
   // Quota alias — used by StorageHub component
@@ -29150,7 +29080,6 @@ Loop
           mimeType,
           size: s?.size ?? 0,
           isPublic: false,
-          publicUrl: `${process.env.PUBLIC_URL ?? ''}/api/storage/public/${id}`,
           createdAt: s?.birthtime.toISOString() ?? s?.mtime.toISOString() ?? new Date().toISOString(),
           relPath,
         };
@@ -29174,21 +29103,8 @@ Loop
     } catch (e) { res.status(500).json({ error: String(e) }); }
   });
 
-  // Public file access by encoded ID (no auth required)
-  app.get("/api/storage/public/:id", async (req, res) => {
-    try {
-      const decoded = Buffer.from(req.params.id, 'base64url').toString();
-      const [ownerId, relPath] = decoded.split(':', 2) as [string, string];
-      if (!ownerId || !relPath) return res.status(400).json({ error: "Invalid ID" });
-      const filePath = path.join(USER_STORAGE_DIR, ownerId, relPath);
-      if (!filePath.startsWith(USER_STORAGE_DIR)) return res.status(403).json({ error: "Forbidden" });
-      await fsAccess(filePath);
-      const ext = path.extname(filePath).toLowerCase();
-      const mimes: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.pdf': 'application/pdf', '.mp3': 'audio/mpeg' };
-      res.setHeader('Content-Type', mimes[ext] ?? 'application/octet-stream');
-      createReadStream(filePath).pipe(res);
-    } catch { res.status(404).json({ error: "File not found" }); }
-  });
+  // "Public" links to these files are gone (2026-12-07): the id was only the
+  // owner's id and the file name, so anyone could work out a link to anything.
 
   // Download by encoded ID
   app.get("/api/storage/download/:id", async (req, res) => {
@@ -29208,32 +29124,9 @@ Loop
     } catch { res.status(404).json({ error: "File not found" }); }
   });
 
-  app.post("/api/storage/upload", express.raw({ type: "*/*", limit: "2gb" }), async (req, res) => {
-    const auth = requireAnyAuth(req, res);
-    if (!auth) return;
-    const filename = String(req.query.filename ?? "file").replace(/[/\\]/g, "_");
-    const folder = String(req.query.folder ?? "").replace(/\.\./g, "").trim();
-    const body = req.body as Buffer;
-    // Quota check
-    const used = await getUserStorageUsed(auth.userId);
-    const quota = await getUserStorageQuota(auth.userId);
-    if (used + body.length > quota) {
-      // Name the actual limit rather than hardcoding "56 GB free tier" — that
-      // message was shown to paid users too, who had already paid for more.
-      return res.status(413).json({
-        error: quota > 0
-          ? `Storage quota exceeded (${Math.round(quota / 1024 ** 3)} GB). Upgrade your plan for more storage.`
-          : `Online storage isn't included with this account (the free ${FREE_STORAGE_GB} GB went to the first ${FREE_STORAGE_PLACES} people who signed up). A plan with storage adds it.`,
-        usedBytes: used, quotaBytes: quota,
-      });
-    }
-    const userDir = path.join(USER_STORAGE_DIR, auth.userId, folder);
-    await mkdir(userDir, { recursive: true });
-    const filePath = path.join(userDir, filename);
-    await writeFile(filePath, body);
-    const newUsed = used + body.length;
-    res.json({ ok: true, name: filename, size: body.length, usedMB: Math.round(newUsed / 1e6), quotaGB: Math.round(quota / 1e9) });
-  });
+  // Replaced by My Cloud (server/phone-backup.ts): this one read up to 2 GB
+  // into memory and checked nothing. Files already here still open.
+  app.post("/api/storage/upload", (_req, res) => res.status(410).json({ error: "Uploads moved to My Cloud." }));
 
   app.get("/api/storage/download", async (req, res) => {
     const auth = requireAnyAuth(req, res);
@@ -31081,7 +30974,8 @@ Format as JSON:
     onMediaChanged: () => { refreshMediaLibrary(true).catch(() => {}); },
   });
   // ── Phone backup (private, verified) ──────────────────────────
-  registerPhoneBackup(app, {
+  myCloud = registerPhoneBackup(app, {
+    allowance: (caller) => cloudPlan.allowance(caller),
     roots: foldersFromEnv(process.env.NEXUS_PHONE_BACKUP_DIRS).length
       ? foldersFromEnv(process.env.NEXUS_PHONE_BACKUP_DIRS)
       : [process.env.NEXUS_PHONE_BACKUP_DIR?.trim() || path.join(os.homedir(), "nexus-phone-backup")],

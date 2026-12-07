@@ -141,6 +141,14 @@ const RULES: Rule[] = [
   ["*", "/api/downloads/sequential", "admin"],
   ["*", "/api/downloads/retry-stuck", "admin"],
 
+  // Folders of the host's films, "shared with users": any new account could
+  // list and stream them, around the invite (2026-12-07).
+  ["GET", "/api/shared-folders", "media"],
+  ["MUT", "/api/shared-folders", "admin"],
+  // Where the host keeps its library, and moving it between disks.
+  ["*", /^\/api\/storage\/(locations|nas\/|policies|migration\/)/, "admin"],
+  ["GET", "/api/payments/mine", "member"],
+
   // ── A user's own data ──────────────────────────────────────────────────
   ["MUT", /^\/api\/profiles\/[^/]+(\/|$)/, "self"],
   ["GET", /^\/api\/profiles\/[^/]+\/saves/, "self"],

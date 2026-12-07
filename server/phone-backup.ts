@@ -1,6 +1,8 @@
 /**
- * Phone backup: a person's own photos and videos, kept on the host so they
- * can be deleted from the phone.
+ * My Cloud (it began as Phone Backup, hence /api/phone/mine): a person's own
+ * photos, videos and files, kept on the host so they can be deleted from the
+ * phone. Photos and videos sort themselves by month; everything else goes in
+ * folders the person makes ("Files/...").
  *
  * Built for "I deleted it from my phone because SaveState said it was safe":
  *
@@ -22,16 +24,21 @@
  *     free space, always leaving RESERVE free. When none has room the phone
  *     is told plainly and nothing is half-written.
  *
- * Layout: <root>/<owner>/<YYYY-MM>/<name>, a .fingerprints.jsonl per owner per
+ *   - Limits. Each account has an allowance (deps.allowance). Over it, new
+ *     uploads are refused; nothing already saved is ever removed or locked.
+ *   - Two disks. A second copy goes to another disk (cloud-copies.ts).
+ *
+ * Layout: <root>/<owner>/<YYYY-MM>/<name>, <root>/<owner>/Files/<folders>/<name>, a .fingerprints.jsonl per owner per
  * root, and <root>/.incoming/<uploadId>/ for pieces in transit.
  */
 import express from "express";
 import crypto from "node:crypto";
 import path from "node:path";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile, appendFile, unlink, open } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile, appendFile, unlink, open, rmdir } from "node:fs/promises";
 import { execFile } from "node:child_process";
-import { pickFolder, measureAll } from "./storage-places.ts";
+import { pickFolder, measureAll, diskOf } from "./storage-places.ts";
+import { createCopies, type Kept } from "./cloud-copies.ts";
 
 export const CHUNK = 8 * 1024 * 1024;
 const RESERVE = 10 * 1024 ** 3;
@@ -46,10 +53,15 @@ const TYPES: Record<string, string> = {
   ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp",
   ".heic": "image/heic", ".heif": "image/heif", ".avif": "image/avif", ".dng": "image/x-adobe-dng",
   ".mov": "video/quicktime", ".mp4": "video/mp4", ".m4v": "video/mp4", ".3gp": "video/3gpp", ".webm": "video/webm",
+  ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".ogg": "audio/ogg", ".flac": "audio/flac",
+  ".pdf": "application/pdf", ".txt": "text/plain; charset=utf-8", ".csv": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8",
 };
+const FILES = "Files";
+const MONTH = /^\d{4}-\d{2}$/;
+const MAX_DEPTH = 8;
 export const kindOf = (name: string) => {
   const t = TYPES[path.extname(name).toLowerCase()] ?? "";
-  return t.startsWith("image/") ? "photo" : t.startsWith("video/") ? "video" : "file";
+  return t.startsWith("image/") ? "photo" : t.startsWith("video/") ? "video" : t.startsWith("audio/") ? "audio" : "file";
 };
 
 /** A file name from a phone, made safe: no folders, no hidden or reserved names. */
@@ -77,15 +89,37 @@ export async function freeName(name: string, taken: (n: string) => Promise<boole
   return out;
 }
 
+/** A folder inside Files, as its parts; null when it isn't one ("" is Files itself). */
+export function folderParts(raw: unknown): string[] | null {
+  const parts = String(raw ?? "").split("/").filter(Boolean);
+  if (parts.length > MAX_DEPTH || parts.some((p) => p.startsWith(".") || safeName(p) !== p)) return null;
+  return parts;
+}
+/** "2026-11/IMG_1.HEIC" or "Files/Work/cv.pdf" as parts; null for anything else. */
+function fileParts(rel: string): string[] | null {
+  const parts = rel.split("/");
+  const name = parts[parts.length - 1];
+  if (parts.length < 2 || !name || name.startsWith(".") || safeName(name) !== name) return null;
+  if (MONTH.test(parts[0])) return parts.length === 2 ? parts : null;
+  if (parts[0] !== FILES) return null;
+  const dirs = parts.slice(1, -1);
+  return dirs.some((d) => !d) || !folderParts(dirs.join("/")) ? null : parts;
+}
+const dirOfRel = (rel: string) => rel.slice(0, rel.lastIndexOf("/"));
+
 const sha = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex");
 
-type Who = { owner: string; label: string } | null;
+export type Allowance = { quotaBytes: number; maxFileBytes: number };
+type Person = { owner: string; label: string; caller: any };
+type Who = Person | null;
 export type PhoneBackupDeps = {
   /** Folders to keep backups in, best first for reading; new files go where there is most room. */
   roots: string[];
   /** The signed-in caller (server/access.ts callerOf). */
   callerOf: (req: express.Request) => Promise<any>;
   log: (level: string, msg: string) => void;
+  /** How much this caller may keep, and the biggest single file. Not given: no limit. */
+  allowance?: (caller: any) => Promise<Allowance>;
   /** ffmpeg, for thumbnails (HEIC photos, videos); none means no thumbnails. */
   ffmpeg?: () => Promise<string | null>;
 };
@@ -100,70 +134,142 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
     if (!c?.authed || c.stale) return null;
     const raw = c.profile ? `p-${c.profile.id}` : c.userId ? `u-${c.userId}` : c.host ? "host" : "";
     const owner = String(raw).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
-    return owner ? { owner, label: c.profile?.name ?? c.username ?? owner } : null;
+    return owner ? { owner, label: c.profile?.name ?? c.username ?? owner, caller: c } : null;
   }
-  const guard = (h: (req: express.Request, res: express.Response, w: { owner: string; label: string }) => Promise<unknown>) =>
+  const guard = (h: (req: express.Request, res: express.Response, w: Person) => Promise<unknown>) =>
     async (req: express.Request, res: express.Response) => {
       try {
         const w = await who(req);
         if (!w) return res.status(401).json({ error: "Please sign in" });
         await h(req, res, w);
       } catch (e: any) {
-        if (!res.headersSent) res.status(500).json({ error: String(e?.message ?? e) });
+        // The message can hold a folder on the host: that goes in the log only.
+        deps.log("ERROR", `My Cloud: ${req.method} ${req.path}: ${e?.message ?? e}`);
+        if (!res.headersSent) res.status(500).json({ error: e?.code === "ENOSPC" ? "SaveState is out of space right now. Nothing was lost; please try again later." : "That didn't work. Please try again." });
       }
     };
 
   // ── What an owner has saved (all roots), cached briefly ──
-  type Item = { path: string; name: string; month: string; size: number; mtime: number; kind: string; root: string; verified: boolean };
-  const cache = new Map<string, { at: number; items: Item[]; prints: Map<string, Print> }>();
+  type Item = { path: string; name: string; month: string; folder: string | null; size: number; mtime: number; kind: string; root: string; verified: boolean };
+  const cache = new Map<string, { at: number; items: Item[]; folders: string[]; prints: Map<string, Print>; byPath: Map<string, Print> }>();
   async function saved(owner: string, fresh = false) {
     const hit = cache.get(owner);
     if (hit && !fresh && Date.now() - hit.at < 30_000) return hit;
     const items: Item[] = [];
     const prints = new Map<string, Print>();
-    const verifiedPaths = new Set<string>();
+    const byPath = new Map<string, Print>();
+    const folders = new Set<string>();
     for (const root of roots) {
       const base = path.join(root, owner);
       for (const line of (await readFile(path.join(base, PRINTS), "utf8").catch(() => "")).split("\n")) {
-        try { const p = JSON.parse(line) as Print; prints.set(`${p.size}:${p.first}`, p); verifiedPaths.add(p.path); } catch { /* blank or torn line */ }
+        try { const p = JSON.parse(line) as Print; prints.set(`${p.size}:${p.first}`, p); byPath.set(p.path, p); } catch { /* blank or torn line */ }
       }
       for (const month of await readdir(base).catch(() => [] as string[])) {
-        if (!/^\d{4}-\d{2}$/.test(month)) continue;
+        if (!MONTH.test(month)) continue;
         for (const name of await readdir(path.join(base, month)).catch(() => [] as string[])) {
           if (name.startsWith(".")) continue;
           const st = await stat(path.join(base, month, name)).catch(() => null);
           if (!st?.isFile()) continue;
           const rel = `${month}/${name}`;
-          items.push({ path: rel, name, month, size: st.size, mtime: st.mtimeMs, kind: kindOf(name), root, verified: verifiedPaths.has(rel) });
+          items.push({ path: rel, name, month, folder: null, size: st.size, mtime: st.mtimeMs, kind: kindOf(name), root, verified: byPath.has(rel) });
         }
       }
+      const walk = async (dir: string, folder: string, depth: number): Promise<void> => {
+        for (const d of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+          if (d.name.startsWith(".")) continue;
+          const inner = folder ? `${folder}/${d.name}` : d.name;
+          if (d.isDirectory()) { if (depth < MAX_DEPTH) { folders.add(inner); await walk(path.join(dir, d.name), inner, depth + 1); } continue; }
+          const st = await stat(path.join(dir, d.name)).catch(() => null);
+          if (!st?.isFile()) continue;
+          const rel = `${FILES}/${inner}`;
+          const when = new Date(st.mtimeMs);
+          items.push({ path: rel, name: d.name, month: `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, "0")}`, folder, size: st.size, mtime: st.mtimeMs, kind: kindOf(d.name), root, verified: byPath.has(rel) });
+        }
+      };
+      await walk(path.join(base, FILES), "", 0);
     }
     items.sort((a, b) => b.month.localeCompare(a.month) || b.mtime - a.mtime);
-    const out = { at: Date.now(), items, prints };
+    const out = { at: Date.now(), items, folders: [...folders].sort((a, b) => a.localeCompare(b)), prints, byPath };
     cache.set(owner, out);
     return out;
   }
   /** Where a saved file of this owner lives, or null. */
   async function locate(owner: string, rel: string): Promise<string | null> {
-    const m = /^(\d{4}-\d{2})\/([^/\\]+)$/.exec(rel);
-    if (!m || m[2].startsWith(".") || safeName(m[2]) !== m[2]) return null;
-    for (const root of roots) {
-      const p = path.join(root, owner, m[1], m[2]);
-      if (await stat(p).then((s) => s.isFile(), () => false)) return p;
+    return (await locateIn(owner, rel))?.file ?? null;
+  }
+
+  // ── Allowance: saved files, the bin, and uploads under way all count ──
+  async function incomingBytes(owner: string, except = ""): Promise<number> {
+    let n = 0;
+    for (const root of roots) for (const id of await readdir(path.join(root, INCOMING)).catch(() => [] as string[])) {
+      if (id === except) continue;
+      const meta = await readFile(path.join(root, INCOMING, id, "meta.json"), "utf8").then(JSON.parse, () => null);
+      if (meta?.owner === owner) n += Number(meta.size) || 0;
     }
-    return null;
+    return n;
+  }
+  async function usage(owner: string, fresh = false): Promise<number> {
+    const s = await saved(owner, fresh);
+    return s.items.reduce((n, i) => n + i.size, 0) + (await binOf(owner)).reduce((n, b) => n + b.size, 0);
+  }
+  const allowanceOf = async (w: Person): Promise<Allowance> => (await deps.allowance?.(w.caller)) ?? { quotaBytes: Number.MAX_SAFE_INTEGER, maxFileBytes: Number.MAX_SAFE_INTEGER };
+  // One change at a time per person: two uploads started together can't both
+  // take the last of an allowance, and two renames can't cross.
+  const turns = new Map<string, Promise<unknown>>();
+  function inTurn<T>(owner: string, fn: () => Promise<T>): Promise<T> {
+    const run = (turns.get(owner) ?? Promise.resolve()).catch(() => {}).then(fn);
+    turns.set(owner, run);
+    run.catch(() => {}).finally(() => { if (turns.get(owner) === run) turns.delete(owner); });
+    return run;
+  }
+
+  // ── Second copies on another disk ──
+  const copies = createCopies(roots, RESERVE);
+  const copyState = new Map<string, { total: number; copied: number; at: number }>();
+  /** Items binned before the fingerprint moved into the bin still have theirs in the main list. */
+  const printOfBinned = (b: Binned, s: { items: Item[]; byPath: Map<string, Print> }) => b.print ?? (s.items.some((i) => i.path === b.path) ? null : s.byPath.get(b.path) ?? null);
+  async function keptOf(owner: string): Promise<Kept[]> {
+    const s = await saved(owner, true);
+    const out: Kept[] = [];
+    for (const i of s.items) { const p = s.byPath.get(i.path); if (p && p.size === i.size) out.push({ path: i.path, sha256: p.sha256, size: i.size, root: i.root, file: path.join(i.root, owner, ...i.path.split("/")) }); }
+    for (const b of await binOf(owner)) { const p = printOfBinned(b, s); if (p && p.size === b.size) out.push({ path: b.path, sha256: p.sha256, size: b.size, root: b.root, file: b.file }); }
+    return out;
+  }
+  /** Deletes one binned item for good, with its fingerprint and second copy. */
+  async function destroy(owner: string, b: Binned) {
+    const p = printOfBinned(b, await saved(owner, true));
+    await rm(path.dirname(b.file), { recursive: true, force: true });
+    if (p && !b.print) await repoint(b.root, owner, b.path, null);
+    cache.delete(owner);
+    if (p && !(await keptOf(owner)).some((k) => k.sha256 === p.sha256)) await copies.drop(owner, p.sha256);
+  }
+  const copyTimers = new Map<string, NodeJS.Timeout>();
+  let copying: Promise<unknown> = Promise.resolve();
+  const syncCopies = (owner: string) => (copying = copying.catch(() => {}).then(async () => {
+    const r = await copies.sync(owner, await keptOf(owner));
+    copyState.set(owner, { ...r, at: Date.now() });
+    if (copies.enabled && r.copied < r.total) deps.log("WARN", `My Cloud: ${owner} has ${r.total - r.copied} file(s) without a second copy (no room on another disk?)`);
+  }).catch((e) => deps.log("WARN", `My Cloud second copies: ${e?.message ?? e}`)));
+  function copySoon(owner: string) {
+    clearTimeout(copyTimers.get(owner));
+    const t = setTimeout(() => { copyTimers.delete(owner); void syncCopies(owner); }, 20_000);
+    t.unref?.(); copyTimers.set(owner, t);
   }
 
   // ── List ──
   app.get("/api/phone/mine", guard(async (req, res, w) => {
     const s = await saved(w.owner, req.query.fresh === "1");
     const places = await measureAll(roots);
-    const best = places.reduce((n, p) => Math.max(n, (p.free ?? 0) - RESERVE), 0);
+    const best = Math.max(0, places.reduce((n, p) => Math.max(n, (p.free ?? 0) - RESERVE), 0));
+    const a = await allowanceOf(w);
+    const used = await usage(w.owner);
+    if (req.query.summary === "1") return res.json({ count: s.items.length, usedBytes: used, quotaBytes: a.quotaBytes, recent: s.items.slice().sort((x, y) => y.mtime - x.mtime).slice(0, 6).map(({ root: _r, ...i }) => i), thumbs: !!(await deps.ffmpeg?.().catch(() => null)) });
     res.json({
       owner: w.label, count: s.items.length, bytes: s.items.reduce((n, i) => n + i.size, 0),
-      roomBytes: Math.max(0, best), chunkSize: CHUNK,
+      usedBytes: used, quotaBytes: a.quotaBytes, maxFileBytes: a.maxFileBytes, hostFull: best === 0,
+      roomBytes: Math.max(0, Math.min(best, a.quotaBytes - used)), chunkSize: CHUNK, folders: s.folders,
       files: s.items.slice(0, Math.min(20000, Number(req.query.limit) || 20000)).map(({ root: _r, ...i }) => i),
-      bin: (await binOf(w.owner)).map(({ root: _r, file: _f, ...b }) => ({ ...b, expires: b.at + BIN_MS })),
+      bin: (await binOf(w.owner)).map(({ root: _r, file: _f, print: _p, ...b }) => ({ ...b, expires: b.at + BIN_MS })),
       thumbs: !!(await deps.ffmpeg?.().catch(() => null)),
     });
   }));
@@ -185,34 +291,44 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
     return got;
   }
 
-  app.post("/api/phone/mine/start", express.json(), guard(async (req, res, w) => {
+  app.post("/api/phone/mine/start", express.json(), guard((req, res, w) => inTurn(w.owner, async () => {
     const size = Number(req.body?.size);
     const first = String(req.body?.firstHash ?? "").toLowerCase();
     if (!Number.isSafeInteger(size) || size < 0) return res.status(400).json({ error: "Invalid size" });
     if (!/^[a-f0-9]{64}$/.test(first)) return res.status(400).json({ error: "Missing fingerprint" });
     const name = safeName(req.body?.name);
+    // A folder means "keep it in Files"; none means a photo or video, kept by month.
+    const inFolder = req.body?.folder != null ? folderParts(req.body.folder) : undefined;
+    if (inFolder === null) return res.status(400).json({ error: "That folder name can't be used" });
     const s = await saved(w.owner);
     const known = s.prints.get(`${size}:${first}`);
     if (known && (await locate(w.owner, known.path))) return res.json({ already: true, path: known.path });
 
     const id = idOf(w.owner, size, first);
     const total = Math.max(1, Math.ceil(size / CHUNK));
+    const a = await allowanceOf(w);
+    const gb = (n: number) => `${(n / 1024 ** 3).toFixed(n < 10 * 1024 ** 3 ? 1 : 0)} GB`;
+    if (size > a.maxFileBytes) return res.status(413).json({ error: `This file is ${gb(size)}. The biggest file your plan takes is ${gb(a.maxFileBytes)}.`, tooBig: true });
+    const used = (await usage(w.owner)) + (await incomingBytes(w.owner, id));
+    if (used + size > a.quotaBytes) return res.status(413).json({ error: a.quotaBytes > 0
+      ? `Your storage is full (${gb(used)} of ${gb(a.quotaBytes)} used). Everything you've saved is still here. Delete something and empty Recently deleted, or see Plans for more space.`
+      : "Your account doesn't include storage yet. See Plans.", quota: true });
     let inc = await findIncoming(id);
     if (!inc) {
       // Pieces and the finished file sit on the same disk for a moment.
       const place = await pickFolder(roots, size * 2, RESERVE);
       if (!place) {
-        const free = (await measureAll(roots)).reduce((n, p) => Math.max(n, p.free ?? 0), 0);
-        return res.status(507).json({ error: `The host is out of room for backups (${(free / 1024 ** 3).toFixed(1)} GB free, ${RESERVE / 1024 ** 3} GB is always kept free). Ask the host to free space.`, full: true });
+        deps.log("WARN", `My Cloud is out of room: ${w.label} could not save ${gb(size)}`);
+        return res.status(507).json({ error: "SaveState is out of space for new uploads right now. Keep this on your device and try again later.", full: true });
       }
-      const meta = { owner: w.owner, name, size, total, first, month: monthOf(req.body?.lastModified), started: Date.now() };
+      const meta = { owner: w.owner, name, size, total, first, month: monthOf(req.body?.lastModified), ...(inFolder ? { dir: [FILES, ...inFolder].join("/") } : {}), started: Date.now() };
       await mkdir(tmpDir(place.folder, id), { recursive: true });
       await writeFile(path.join(tmpDir(place.folder, id), "meta.json"), JSON.stringify(meta));
       inc = { root: place.folder, meta };
     }
     if (inc.meta.owner !== w.owner) return res.status(409).json({ error: "Upload clash, try again" });
     res.json({ uploadId: id, chunkSize: CHUNK, totalChunks: total, received: await receivedPieces(tmpDir(inc.root, id), total) });
-  }));
+  })));
 
   // ── One piece, with its fingerprint ──
   app.put("/api/phone/mine/:id/chunk", express.raw({ type: () => true, limit: CHUNK + 1024 }), guard(async (req, res, w) => {
@@ -250,9 +366,9 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
     const hashes: string[] = [];
     for (let i = 0; i < meta.total; i++) hashes.push((await readFile(path.join(dir, `${i}.sha`), "utf8")).trim());
 
-    const destDir = path.join(root, w.owner, meta.month);
+    const where: string = meta.dir ?? meta.month;
+    const destDir = path.join(root, w.owner, ...where.split("/"));
     await mkdir(destDir, { recursive: true });
-    const finalName = await freeName(meta.name, async (n) => !!(await locate(w.owner, `${meta.month}/${n}`)));
     const partial = path.join(destDir, `.${id}.partial`);
     const out = createWriteStream(partial);
     try {
@@ -288,11 +404,17 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
       return res.status(500).json({ error: "The saved copy didn't match what was sent, so it was not kept. Please back it up again.", retry: true });
     }
     const sha256 = whole.digest("hex");
-    await rename(partial, path.join(destDir, finalName));
-    const rel = `${meta.month}/${finalName}`;
-    await appendFile(path.join(root, w.owner, PRINTS), JSON.stringify({ path: rel, size: meta.size, first: meta.first, sha256, at: Date.now() } satisfies Print) + "\n");
-    await rm(dir, { recursive: true, force: true });
-    cache.delete(w.owner);
+    const { finalName, rel } = await inTurn(w.owner, async () => {
+      const finalName = await freeName(meta.name, async (n) => !!(await locate(w.owner, `${where}/${n}`)));
+      const rel = `${where}/${finalName}`;
+      await mkdir(destDir, { recursive: true });
+      await rename(partial, path.join(destDir, finalName));
+      await appendFile(path.join(root, w.owner, PRINTS), JSON.stringify({ path: rel, size: meta.size, first: meta.first, sha256, at: Date.now() } satisfies Print) + "\n");
+      await rm(dir, { recursive: true, force: true });
+      cache.delete(w.owner);
+      return { finalName, rel };
+    });
+    copySoon(w.owner);
     deps.log("INFO", `Phone backup: ${w.label} saved ${rel} (${(meta.size / 1024 ** 2).toFixed(1)} MB, checked)`);
     res.json({ ok: true, verified: true, path: rel, name: finalName, size: meta.size, sha256 });
   }));
@@ -334,10 +456,10 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
   // <root>/<owner>/.deleted/<id>/ with a note of where it came from: same
   // disk, so instant, and it can be put back for 30 days.
   async function locateIn(owner: string, rel: string): Promise<{ root: string; file: string } | null> {
-    const m = /^(\d{4}-\d{2})\/([^/\\]+)$/.exec(rel);
-    if (!m || m[2].startsWith(".") || safeName(m[2]) !== m[2]) return null;
+    const parts = fileParts(rel);
+    if (!parts) return null;
     for (const root of roots) {
-      const file = path.join(root, owner, m[1], m[2]);
+      const file = path.join(root, owner, ...parts);
       if (await stat(file).then((s) => s.isFile(), () => false)) return { root, file };
     }
     return null;
@@ -353,7 +475,7 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
     await writeFile(`${f}.tmp`, lines.join("\n") + (lines.length ? "\n" : ""));
     await rename(`${f}.tmp`, f);
   }
-  type Binned = { id: string; path: string; name: string; size: number; at: number; kind: string; root: string; file: string };
+  type Binned = { print: Print | null; id: string; path: string; name: string; size: number; at: number; kind: string; root: string; file: string };
   async function binOf(owner: string): Promise<Binned[]> {
     const out: Binned[] = [];
     for (const root of roots) {
@@ -365,7 +487,7 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
         const file = path.join(bin, id, info.name);
         const st = await stat(file).catch(() => null);
         if (!st?.isFile()) continue;
-        out.push({ id, path: info.path, name: info.name, size: st.size, at: Number(info.at) || 0, kind: kindOf(info.name), root, file });
+        out.push({ print: info.print ?? null, id, path: info.path, name: info.name, size: st.size, at: Number(info.at) || 0, kind: kindOf(info.name), root, file });
       }
     }
     return out.sort((a, b) => b.at - a.at);
@@ -415,6 +537,7 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
       where = await locateIn(w.owner, key);
     }
     if (!where) return res.status(404).json({ error: "Not found" });
+    if (!["photo", "video"].includes(kindOf(where.file))) return res.status(404).json({ error: "No preview" });
     const st = await stat(where.file);
     const name = crypto.createHash("sha1").update(`${key}|${st.size}|${Math.round(st.mtimeMs)}|${big ? "l" : "s"}`).digest("hex");
     const out = await makeThumb(where.file, path.join(where.root, w.owner, THUMBS, name.slice(0, 2), `${name}.jpg`), big, kindOf(where.file) === "video");
@@ -425,7 +548,7 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
     createReadStream(out).on("error", () => res.destroy()).pipe(res);
   }));
 
-  app.post("/api/phone/mine/rename", express.json(), guard(async (req, res, w) => {
+  app.post("/api/phone/mine/rename", express.json(), guard((req, res, w) => inTurn(w.owner, async () => {
     const rel = String(req.body?.path ?? "");
     const where = await locateIn(w.owner, rel);
     if (!where) return res.status(404).json({ error: "Not found" });
@@ -433,20 +556,21 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
     let wanted = safeName(String(req.body?.name ?? "").trim());
     if (!wanted || wanted === "file") return res.status(400).json({ error: "Type a name" });
     if (path.extname(wanted).toLowerCase() !== ext.toLowerCase()) wanted += ext;
-    const month = rel.slice(0, 7);
+    const month = dirOfRel(rel);
     if (wanted === path.basename(where.file)) return res.json({ ok: true, path: rel, name: wanted });
     const finalName = await freeName(wanted, async (n) => !!(await locateIn(w.owner, `${month}/${n}`)));
     const to = `${month}/${finalName}`;
     await rename(where.file, path.join(path.dirname(where.file), finalName));
     await repoint(where.root, w.owner, rel, to);
-    cache.delete(w.owner);
+    cache.delete(w.owner); copySoon(w.owner);
     res.json({ ok: true, path: to, name: finalName });
-  }));
+  })));
 
-  app.post("/api/phone/mine/delete", express.json(), guard(async (req, res, w) => {
+  app.post("/api/phone/mine/delete", express.json(), guard((req, res, w) => inTurn(w.owner, async () => {
     const list = (Array.isArray(req.body?.paths) ? req.body.paths : []).map(String).slice(0, 1000);
     if (!list.length) return res.status(400).json({ error: "Nothing chosen" });
     let moved = 0;
+    const prints = (await saved(w.owner, true)).byPath;
     for (const rel of list) {
       const where = await locateIn(w.owner, rel);
       if (!where) continue;
@@ -454,46 +578,138 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
       const dir = path.join(where.root, w.owner, TRASH, id);
       await mkdir(dir, { recursive: true });
       const name = path.basename(where.file);
-      await writeFile(path.join(dir, "info.json"), JSON.stringify({ path: rel, name, at: Date.now() }));
+      await writeFile(path.join(dir, "info.json"), JSON.stringify({ path: rel, name, at: Date.now(), print: prints.get(rel) ?? null }));
       await rename(where.file, path.join(dir, name));
+      await repoint(where.root, w.owner, rel, null);
       moved++;
     }
     cache.delete(w.owner);
     deps.log("INFO", `Phone backup: ${w.label} moved ${moved} item(s) to the bin`);
     res.json({ ok: true, moved });
-  }));
+  })));
 
-  app.post("/api/phone/mine/restore", express.json(), guard(async (req, res, w) => {
+  app.post("/api/phone/mine/restore", express.json(), guard((req, res, w) => inTurn(w.owner, async () => {
     const ids = new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String));
     let restored = 0;
     for (const b of (await binOf(w.owner)).filter((x) => ids.has(x.id))) {
-      const month = b.path.slice(0, 7);
-      if (!/^\d{4}-\d{2}$/.test(month)) continue;
+      if (!fileParts(b.path)) continue;
+      const month = dirOfRel(b.path);
       const finalName = await freeName(b.name, async (n) => !!(await locateIn(w.owner, `${month}/${n}`)));
-      const destDir = path.join(b.root, w.owner, month);
+      const destDir = path.join(b.root, w.owner, ...month.split("/"));
       await mkdir(destDir, { recursive: true });
       await rename(b.file, path.join(destDir, finalName));
-      if (finalName !== b.name) await repoint(b.root, w.owner, b.path, `${month}/${finalName}`);
+      if (b.print) await appendFile(path.join(b.root, w.owner, PRINTS), JSON.stringify({ ...b.print, path: `${month}/${finalName}` }) + "\n");
+      else if (finalName !== b.name) await repoint(b.root, w.owner, b.path, `${month}/${finalName}`);
       await rm(path.dirname(b.file), { recursive: true, force: true });
       restored++;
     }
-    cache.delete(w.owner);
+    cache.delete(w.owner); copySoon(w.owner);
     res.json({ ok: true, restored });
-  }));
+  })));
 
-  app.post("/api/phone/mine/purge", express.json(), guard(async (req, res, w) => {
+  app.post("/api/phone/mine/purge", express.json(), guard((req, res, w) => inTurn(w.owner, async () => {
     const all = req.body?.all === true;
     const ids = new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String));
     let gone = 0;
     for (const b of await binOf(w.owner)) {
       if (!all && !ids.has(b.id)) continue;
-      await rm(path.dirname(b.file), { recursive: true, force: true });
-      await repoint(b.root, w.owner, b.path, null);
+      await destroy(w.owner, b);
       gone++;
     }
     deps.log("INFO", `Phone backup: ${w.label} deleted ${gone} item(s) for good`);
     res.json({ ok: true, deleted: gone });
-  }));
+  })));
+
+  // ── Folders (inside Files) ──
+  app.post("/api/phone/mine/folder", express.json(), guard((req, res, w) => inTurn(w.owner, async () => {
+    const parts = folderParts(req.body?.folder);
+    if (!parts?.length) return res.status(400).json({ error: "Type a folder name (no / or special characters)." });
+    if ((await saved(w.owner)).folders.length >= 2000) return res.status(400).json({ error: "That's the most folders an account can have." });
+    const place = await pickFolder(roots, 0, 0);
+    if (!place) return res.status(507).json({ error: "SaveState's storage isn't reachable right now. Try again later." });
+    await mkdir(path.join(place.folder, w.owner, FILES, ...parts), { recursive: true });
+    cache.delete(w.owner);
+    res.json({ ok: true, folder: parts.join("/") });
+  })));
+
+  /** Moves files into a folder of Files; each stays on the disk it is on. */
+  app.post("/api/phone/mine/move", express.json(), guard((req, res, w) => inTurn(w.owner, async () => {
+    const parts = folderParts(req.body?.folder);
+    const list = (Array.isArray(req.body?.paths) ? req.body.paths : []).map(String).slice(0, 1000);
+    if (!parts || !list.length) return res.status(400).json({ error: "Nothing to move" });
+    const dir = [FILES, ...parts].join("/");
+    let moved = 0;
+    for (const rel of list) {
+      const where = await locateIn(w.owner, rel);
+      if (!where || dirOfRel(rel) === dir) continue;
+      const name = await freeName(path.basename(where.file), async (n) => !!(await locateIn(w.owner, `${dir}/${n}`)));
+      const dest = path.join(where.root, w.owner, ...dir.split("/"));
+      await mkdir(dest, { recursive: true });
+      await rename(where.file, path.join(dest, name));
+      await repoint(where.root, w.owner, rel, `${dir}/${name}`);
+      moved++;
+    }
+    cache.delete(w.owner); copySoon(w.owner);
+    res.json({ ok: true, moved });
+  })));
+
+  /** Removes a folder that has nothing in it (its files are deleted to the bin first, by the page). */
+  app.post("/api/phone/mine/folder/remove", express.json(), guard((req, res, w) => inTurn(w.owner, async () => {
+    const parts = folderParts(req.body?.folder);
+    if (!parts?.length) return res.status(400).json({ error: "Which folder?" });
+    const folder = parts.join("/");
+    const s = await saved(w.owner, true);
+    if (s.items.some((i) => i.folder === folder || i.folder?.startsWith(`${folder}/`))) return res.status(409).json({ error: "That folder still has files in it." });
+    // Deepest first, and only ever empty ones (rmdir refuses the rest).
+    const all = [...s.folders.filter((f) => f === folder || f.startsWith(`${folder}/`))].sort((a, b) => b.length - a.length);
+    for (const root of roots) for (const f of all) await rmdir(path.join(root, w.owner, FILES, ...f.split("/"))).catch(() => {});
+    cache.delete(w.owner);
+    res.json({ ok: true });
+  })));
+
+  // ── For the owner's storage page (numbers only, never file names) ──
+  const owners = async () => {
+    const set = new Set<string>();
+    for (const root of roots) for (const d of await readdir(root, { withFileTypes: true }).catch(() => [])) if (d.isDirectory() && !d.name.startsWith(".")) set.add(d.name);
+    return [...set];
+  };
+  async function overview() {
+    const places = await measureAll(roots);
+    const free = places.map((p) => Math.max(0, (p.free ?? 0) - RESERVE));
+    const total = free.reduce((a, b) => a + b, 0);
+    // Every file is kept twice, on different disks, so the biggest disk can
+    // only be matched by what the others hold.
+    const usable = copies.enabled ? Math.min(total / 2, total - Math.max(...free)) : total;
+    const people = await Promise.all((await owners()).map(async (o) => ({ owner: o, usedBytes: await usage(o), files: (await saved(o)).items.length, copies: copyState.get(o) ?? null })));
+    return { disks: places.map((p) => ({ disk: diskOf(p.folder).toUpperCase(), freeBytes: p.free })), reserveBytes: RESERVE, usableBytes: Math.floor(usable), secondCopies: copies.enabled, people };
+  }
+  /** After a disk is lost or replaced: puts back every file that survives only as a second copy. */
+  async function recover() {
+    let restored = 0;
+    const names = new Set(await owners());
+    for (const root of roots) for (const o of await readdir(path.join(root, ".copies")).catch(() => [] as string[])) names.add(o);
+    for (const o of names) await inTurn(o, async () => {
+      const have = new Set((await keptOf(o)).map((k) => k.sha256));
+      const freePath = async (rel: string) => {
+        if (!fileParts(rel)) return null;
+        const dir = dirOfRel(rel);
+        return `${dir}/${await freeName(rel.slice(dir.length + 1), async (n) => !!(await locateIn(o, `${dir}/${n}`)))}`;
+      };
+      for (const b of await copies.recover(o, have, freePath)) {
+        const st = await open(path.join(b.root, o, ...b.path.split("/")), "r");
+        const head = Buffer.alloc(Math.min(CHUNK, b.size));
+        try { await st.read(head, 0, head.length, 0); } finally { await st.close(); }
+        await appendFile(path.join(b.root, o, PRINTS), JSON.stringify({ path: b.path, size: b.size, first: sha(head), sha256: b.sha256, at: Date.now() } satisfies Print) + "\n");
+        restored++;
+      }
+      cache.delete(o);
+    });
+    deps.log("INFO", `My Cloud: ${restored} file(s) put back from second copies`);
+    return { restored };
+  }
+  const syncAll = async () => { for (const o of await owners()) await syncCopies(o); };
+  setTimeout(() => void syncAll(), 5 * 60_000).unref?.();
+  setInterval(() => void syncAll(), 6 * 3600_000).unref?.();
 
   // Pieces of backups nobody finished are cleared after a week; the bin
   // after 30 days.
@@ -507,8 +723,7 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
         if (owner.startsWith(".")) continue;
         for (const b of await binOf(owner).catch(() => [] as Binned[])) {
           if (b.root === root && Date.now() - b.at > BIN_MS) {
-            await rm(path.dirname(b.file), { recursive: true, force: true }).catch(() => {});
-            await repoint(b.root, owner, b.path, null).catch(() => {});
+            await inTurn(owner, () => destroy(owner, b)).catch(() => {});
           }
         }
       }
@@ -516,4 +731,5 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
   }, 6 * 3600_000).unref?.();
 
   deps.log("INFO", `Phone backup folders: ${roots.join("; ")}`);
+  return { overview, recover, usage, syncCopies };
 }

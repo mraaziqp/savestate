@@ -73,14 +73,14 @@ export const FEATURES: FeatureDef[] = [
     description: "Scanned manuals and guides next to each game.",
     tabs: ["manual"], api: ["/api/manual-library"] },
 
-  { key: "cloud.files", label: "Files & uploads", category: "Cloud",
-    description: "Upload, organise, stream and download your own files.",
+  { key: "cloud.files", label: "Shared files", category: "Cloud",
+    description: "Files the host shares with people they invited.",
     tabs: ["files", "myfiles"], api: ["/api/files/", "/api/storage/upload", "/api/storage/files"] },
   { key: "cloud.drives", label: "Connect your own cloud drive", category: "Cloud",
     description: "Link a Google Drive or WebDAV drive and manage its files in the app.",
     tabs: [], api: ["/api/drives/my/", "/api/drives/connect/"] },
-  { key: "cloud.backup", label: "Phone backup", category: "Cloud",
-    description: "Back up photos and videos from a phone.",
+  { key: "cloud.backup", label: "My Cloud", category: "Cloud",
+    description: "Keep photos, videos and files off your phone and open them anywhere.",
     tabs: ["phonebackup"], api: ["/api/phone/"] },
 
   { key: "ai", label: "AI assistant", category: "Extras",
@@ -520,5 +520,5 @@ export function createTiers(deps: TiersDeps) {
   const moreScreens = (limit: number) =>
     state.tiers.filter((t) => t.isPublic && !t.isDefault && (t.maxStreams == null || t.maxStreams > limit)).map((t) => t.name);
 
-  return { register, featureGate, allowed, tierOf, tiersWith, moreScreens, load, tierIds: () => state.tiers.map((t) => t.id), tierById: (id: string) => state.tiers.find((t) => t.id === id), ensureSchema };
+  return { all: () => state.tiers, register, featureGate, allowed, tierOf, tiersWith, moreScreens, load, tierIds: () => state.tiers.map((t) => t.id), tierById: (id: string) => state.tiers.find((t) => t.id === id), ensureSchema };
 }

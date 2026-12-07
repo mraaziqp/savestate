@@ -30,6 +30,8 @@ export type PayfastDeps = {
   dbUp: () => boolean;
   callerOf: (req: express.Request) => Promise<Caller>;
   tierById: (id: string) => PayfastTier | undefined;
+  /** Why this plan can't be bought right now, or null. */
+  saleBlock?: (tier: any) => string | null;
   publicUrl: () => string;
   invalidateUser: (userId: string) => void;
   log: (level: string, msg: string) => void;
@@ -119,6 +121,8 @@ export function createPayfast(deps: PayfastDeps) {
       if (!(await ensureSchema())) return res.status(503).json({ error: "Payments are unavailable right now. Try again in a minute." });
       const tier = deps.tierById(String(req.body?.tierId ?? ""));
       if (!tier) return res.status(404).json({ error: "That plan no longer exists." });
+      const blocked = deps.saleBlock?.(tier);
+      if (blocked) return res.status(409).json({ error: blocked });
       if (tier.priceCents <= 0) return res.status(400).json({ error: "That plan is free." });
       if (tier.currency !== "ZAR") return res.status(400).json({ error: "PayFast only takes payments in rand (ZAR). Ask the host to price this plan in ZAR." });
       if (tier.priceCents < 500) return res.status(400).json({ error: "PayFast's smallest payment is R5.00." });
@@ -160,6 +164,15 @@ export function createPayfast(deps: PayfastDeps) {
       fields.signature = sign(pairs, passphrase());
       deps.log("INFO", `PayFast checkout ${id}: ${u.username} -> ${tier.name}, R${money(tier.priceCents)}${recurring ? " monthly/yearly subscription" : ""}`);
       res.json({ url: `${host()}/eng/process`, fields, recurring });
+    });
+
+    // A person's own payments (My Account > Plan).
+    app.get("/api/payments/mine", async (req, res) => {
+      const caller = await deps.callerOf(req);
+      if (!caller.authed || !caller.userId || caller.profile) return res.status(401).json({ error: "Please sign in" });
+      if (!(await ensureSchema())) return res.json({ payments: [] });
+      const rows = await deps.query("SELECT id, tier_id, amount_cents, recurring, status, updated_at FROM payments WHERE user_id=$1 AND status <> 'pending' ORDER BY updated_at DESC LIMIT 100", [caller.userId]);
+      res.json({ payments: rows ?? [] });
     });
 
     // Admins (the /api/admin/ rule in access.ts): recent payments.
