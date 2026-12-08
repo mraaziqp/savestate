@@ -136,7 +136,8 @@ select.nxa-input option{background:var(--nx-surf);color:rgb(var(--nx-w))}
 .hm-meter{margin-top:22px;max-width:360px}
 .hm-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:14px}.hm-head h2{font-size:20px}.hm-head .nxa-link{min-height:32px;font-weight:500;font-size:14px}
 .hm-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:calc(var(--nx-gap)*1.4)}
-.hm-show{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:21/10;border:0;padding:0;border-radius:var(--nx-r);overflow:hidden;background:var(--nx-surf);text-align:left}
+.hm-show{position:relative;max-height:290px;display:grid;place-items:center;width:100%;aspect-ratio:21/10;border:0;padding:0;border-radius:var(--nx-r);overflow:hidden;background:var(--nx-surf);text-align:left}
+.hm-show>svg{align-self:start;margin-top:min(13%,60px);opacity:.7}
 .hm-show>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .hm-cap{position:absolute;inset:auto 0 0;padding:56px 20px 18px;background:linear-gradient(0deg,rgb(6 7 18 / .92),rgb(6 7 18 / .6) 55%,transparent);display:grid;gap:3px}
 .hm-cap b{font-family:var(--nx-display);font-size:20px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -19,7 +19,10 @@ const Art = ({ src, icon, size = 26 }) => {
 const Head = ({ title, link, onClick }) => <div className="hm-head"><h2>{title}</h2>{link && <button className="nxa-link" onClick={onClick}>{link}</button>}</div>;
 const Go = ({ icon, title, text, onClick }) => <button className="nxa-card hm-go" onClick={onClick}><Icon name={icon} size={26} /><span><b>{title}</b><span className="nxa-dim">{text}</span></span><Icon name="arrow" size={18} /></button>;
 const left = (m) => { const n = Math.max(1, Math.round((m.duration - m.currentTime) / 60)); return n < 60 ? `${n} min left` : `${Math.floor(n / 60)} h ${n % 60} min left`; };
-const nameOf = (m) => m.title || String(m.relPath).split(/[\\/]/).pop().replace(/\.\w{2,4}$/, "").replace(/[._]+/g, " ");
+// "Some.Film.2017.1080p.BluRay" reads "Some Film (2017)".
+const tidy = (s) => { const x = String(s).replace(/\.(mkv|mp4|avi|m4v|webm|mov)$/i, ""); if (/\s/.test(x.trim()) && !/\b(19|20)\d\d\b.*\b\d{3,4}p\b/i.test(x)) return x; const y = x.replace(/[._]+/g, " ").match(/^(.+?)[ (\[]+((?:19|20)\d\d)\b/); return y ? `${y[1].trim()} (${y[2]})` : x.replace(/[._]+/g, " ").replace(/\b(\d{3,4}p|bluray|web-?dl|webrip|x26[45])\b.*$/i, "").trim() || x; };
+const rawName = (m) => m.title || String(m.relPath).split(/[\\/]/).pop().replace(/\.\w{2,4}$/, "").replace(/[._]+/g, " ");
+const nameOf = (m) => tidy(rawName(m));
 const still = (m) => `/api/media/thumbnail?rel=${encodeURIComponent(m.relPath)}&token=${encodeURIComponent(token())}`;
 
 export function Home() {
@@ -55,7 +58,7 @@ export function Home() {
         </div></section>
       {(top || played.length > 0) && <div className="hm-two">
         {top && <section><Head title="Continue watching" link="All media" onClick={media} />
-          <button className="hm-show" onClick={media} aria-label={`${nameOf(top)}, ${left(top)}`}><Art src={still(top)} icon="film" size={40} /><span className="hm-cap nx-dark"><b>{nameOf(top)}</b><span>{left(top)}</span><i><u style={{ width: `${Math.min(100, (top.currentTime / top.duration) * 100)}%` }} /></i></span></button>
+          <button className="hm-show nx-dark" onClick={media} aria-label={`${nameOf(top)}, ${left(top)}`}><Art src={still(top)} icon="film" size={40} /><span className="hm-cap nx-dark"><b>{nameOf(top)}</b><span>{left(top)}</span><i><u style={{ width: `${Math.min(100, (top.currentTime / top.duration) * 100)}%` }} /></i></span></button>
           {others.length > 0 && <div className="hm-more">{others.map((m, i) => <button key={m.relPath ?? i} onClick={media}><span><Art src={still(m)} icon="film" /></span>{nameOf(m)}</button>)}</div>}</section>}
         {played.length > 0 && <section><Head title="Recently played" link="All games" onClick={games} />
           <div className="hm-games">{played.map((g) => <button key={g.game_id} onClick={games}><span><Art src={`/api/art/${encodeURIComponent(g.game_id)}`} icon="game" /></span><span><b>{g.title}</b><span className="nxa-dim">{g.platform}</span></span></button>)}</div></section>}
