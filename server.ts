@@ -22,6 +22,7 @@ import jwt from "jsonwebtoken";
 import QRCode from "qrcode";
 import { registerFilesLibrary, mediaRootsFor } from "./server/files-library.ts";
 import { registerPhoneBackup } from "./server/phone-backup.ts";
+import { registerAppearance } from "./server/appearance.ts";
 import { foldersFromEnv, freeBytes, pickFolder } from "./server/storage-places.ts";
 import { registerWatch } from "./server/watch.ts";
 import { neoGeoSet, zipStem } from "./server/neogeo-sets.ts";
@@ -30975,6 +30976,12 @@ Format as JSON:
     onMediaChanged: () => { refreshMediaLibrary(true).catch(() => {}); },
   });
   // ── Phone backup (private, verified) ──────────────────────────
+  registerAppearance(app, {
+    query: dbRows, dbUp: () => !!pool && dbConnected,
+    callerOf: (req) => access.callerOf(req),
+    ffmpeg: () => getFfmpegPath(),
+    log: (level, msg) => log(level as any, msg, "appearance"),
+  });
   myCloud = registerPhoneBackup(app, {
     allowance: (caller) => cloudPlan.allowance(caller),
     roots: foldersFromEnv(process.env.NEXUS_PHONE_BACKUP_DIRS).length

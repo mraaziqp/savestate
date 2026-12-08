@@ -1,6 +1,6 @@
 # Launch readiness (2026-12-07)
 
-Branch `launch/simplify`, web r228. **Not deployed: the live site is still r227.**
+Branch `launch/simplify`. This report covers r228; the new look and themes (r229) are in THEMES_AND_REDESIGN.md. **Not deployed: the live site is still r227.**
 Verdict: ready for a small invited launch of the free tier once deployed. Not ready to sell storage.
 
 Marks: **V** completed and verified (on a separate test host with its own database) ·

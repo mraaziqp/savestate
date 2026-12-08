@@ -140,7 +140,7 @@ function GameHint({ tab }) {
   else if (windows) text = <><b>Playing offline on this computer needs {appName}</b> (a one-time install). Retro consoles also play right here in the browser without it. Set up games installs it and gets your consoles ready.</>;
   else text = <>Retro consoles play right here in the browser. Bigger consoles need SaveState for Windows or Linux on a computer, or stream from the host with Moonlight.</>;
   return (
-    <div className="nxa" style={{ marginBottom: 10 }}>
+    <div className="nxa" style={{ marginBottom: 10, order: tab === "library" ? 8 : 0 }}>
       <Note kind="info">
         <span>{text}</span>
         <span className="nxa-row nxa-wrap" style={{ marginTop: 8 }}>{setup}{tab !== "emulation" && <button className="nxa-btn sm" onClick={() => goTab("emulation")}>What each console needs</button>}<button className="nxa-btn sm" onClick={() => { store.set("nx_game_hint", "off"); setHidden(true); }}>Got it</button></span>
@@ -201,9 +201,9 @@ function TabGateInner({ tab }) {
   if (MEDIA_TABS.has(tab) && !me.access?.media) return <RequestAccess tab={tab} />;
   if (GAMES_TABS.has(tab) && !me.access?.games) {
     return (
-      <div className="nxa">
+      <div className="nxa" style={{ order: 8 }}>
         <Note>
-          This host's game library is private, so it shows as empty for you. You can still play your own games here.{" "}
+          The owner's games are by invite. You can play your own games here.{" "}
           <button className="nxa-link" onClick={() => goTab("emulation")}>See exactly what you need <Icon name="arrow" size={12} /></button>
         </Note>
       </div>

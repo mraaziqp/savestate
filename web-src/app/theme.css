@@ -1,0 +1,116 @@
+@font-face{font-family:"Inter";src:url(/fonts/inter.woff2) format("woff2");font-weight:400 700;font-display:optional}
+@font-face{font-family:"Sora";src:url(/fonts/sora.woff2) format("woff2");font-weight:600 800;font-display:optional}
+html,body{background:var(--nx-bg)!important;color:rgb(var(--nx-w))}
+body{font-family:var(--font-sans)}
+/* ── Background: page colour, then the person's picture behind a veil, then light ── */
+.nx-bg,.nx-bg i,.nx-bg b{position:absolute;inset:0;pointer-events:none;display:block}
+.nx-bg{background:var(--nx-bg);overflow:hidden}
+.nx-bg i{background:var(--nx-wall) center/cover no-repeat}
+.nx-bg i::after{content:"";position:absolute;inset:0;background:var(--nx-veil)}
+.nx-bg b{background:var(--nx-bgimg)}
+html[data-nx-motion=full] .nx-bg b{inset:-6%;animation:nxDrift 48s ease-in-out infinite alternate}
+@keyframes nxDrift{to{transform:translate3d(2.5%,2%,0) scale(1.04)}}
+/* One night, lit from a different side in each place. */
+html[data-nx-sec=phonebackup]{--nx-p1:50% -10%;--nx-p2:100% 92%;--nx-p3:0% 60%}
+html[data-nx-sec=media]{--nx-p1:96% 4%;--nx-p2:0% 88%;--nx-p3:50% 110%}
+html[data-nx-sec=library]{--nx-p1:22% -4%;--nx-p2:100% 94%;--nx-p3:0% 70%}
+html[data-nx-sec=account],html[data-nx-sec=admin]{--nx-p1:10% -8%;--nx-p2:90% 104%;--nx-p3:100% 20%}
+/* ── Side menu ── */
+.nexus-sidebar-desktop{background:rgb(var(--nx-bgc) / .5)!important;border-right:1px solid rgb(var(--nx-w) / .09)!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.nexus-sidebar-desktop nav button[data-gpnav]{min-height:calc(var(--spacing)*11.5);color:rgb(var(--nx-w) / .78);font-weight:500}
+.nexus-sidebar-desktop nav button[data-gpnav].text-white{color:rgb(var(--nx-w))}
+.nexus-sidebar-desktop nav button[data-gpnav]>span{font-size:15px}
+.nexus-sidebar-desktop nav button[data-gpnav]>svg{width:20px;height:20px;color:inherit!important;filter:none!important}
+.nexus-sidebar-desktop nav button[data-gpnav]>.absolute.inset-0{background:rgb(var(--nx-accc) / .2)!important;border-color:transparent!important;box-shadow:none!important}
+.nexus-sidebar-desktop nav button[data-gpnav]>.w-1\.5{display:none}
+.nexus-sidebar-desktop .uppercase.font-black.text-sm{font-family:var(--nx-display);text-transform:none;letter-spacing:-.01em!important;font-size:18px}
+.nexus-sidebar-desktop .border-b{border-color:transparent}
+/* ── Phone bar ── */
+.bottom-nav-item svg{filter:none!important}
+/* ── Page heading ── */
+.nexus-top-bar h1{font-family:var(--nx-display);font-weight:600;letter-spacing:-.025em;background:none!important;-webkit-text-fill-color:currentColor!important;color:rgb(var(--nx-w))}
+.nexus-top-bar .text-gradient-animated{display:none}
+.nexus-top-bar .gp-hint{display:none}
+html[data-nx-tab=home] .nexus-top-bar{display:none}
+/* ── Old pages: one card, one button corner, readable small print ── */
+.glass-card,.glass-panel{background:var(--nx-card);border-color:var(--nx-cardline);box-shadow:var(--nx-cardshadow);-webkit-backdrop-filter:var(--nx-cardblur);backdrop-filter:var(--nx-cardblur)}
+.text-\[7px\],.text-\[8px\],.text-\[9px\],.text-\[10px\]{font-size:11.5px}
+.text-\[11px\]{font-size:12px}
+[class*="tracking-[0."],.tracking-widest,.tracking-wider{letter-spacing:.03em}
+.nexus-content-area h2,.nexus-content-area h3{font-family:var(--nx-display)}
+h2 .text-gradient-accent,h3 .text-gradient-accent,h4 .text-gradient-accent{background:none;-webkit-text-fill-color:currentColor;color:rgb(var(--nx-w))}
+.nexus-content-area h3.uppercase,.nexus-content-area h2.uppercase{text-transform:none;letter-spacing:-.01em;font-size:19px;font-weight:600}
+.nexus-content-area h3>span.w-1.rounded-full,.nexus-content-area h3.uppercase>svg{display:none}
+.nexus-content-area .italic{font-style:normal}
+/* ── Media ── */
+.nx-mhead{border:0!important;box-shadow:none!important;overflow:visible!important}
+.nx-mhead>.absolute,.nx-mhead .nx-mold{display:none!important}
+.nx-mhead>.relative{padding:0!important}
+html:not([data-nx-tools]) .nx-mhead .nx-admin-only:not(.nx-mtool){display:none!important}
+.nx-mhead .rounded-xl.flex-none{min-height:44px;padding-inline:18px;font-size:14px;font-weight:600;border-radius:99px}
+.nx-mhead .rounded-xl.flex-none.text-black{background:var(--nx-fill);color:var(--nx-on)}
+.sticky.from-\[\#0a0a14\]{background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.sticky.from-\[\#0a0a14\] input{background:var(--nx-surf);min-height:48px;font-size:16px}
+.nx-mhero{min-height:clamp(300px,42vw,440px)!important;border-color:transparent!important;background:#0a1026 url(/wallpapers/sea.svg) center 70%/cover;border-radius:calc(var(--nx-r)*1.35)!important}
+.nx-mhero h3{font-family:var(--nx-display);font-weight:600;font-size:clamp(28px,4vw,50px)!important;line-height:1.08;letter-spacing:-.025em}
+.nx-mhero>.bg-gradient-to-t{background:linear-gradient(90deg,rgb(8 10 26 / .86),rgb(8 10 26 / .45) 50%,transparent 80%),linear-gradient(0deg,rgb(8 10 26 / .8),transparent 60%)!important}
+.nx-mhero .text-xs{font-size:14px}.nx-mhero .bg-cyan-400.text-black{min-height:48px;padding-inline:22px;font-size:15px;font-weight:600;background:var(--nx-fill);color:var(--nx-on)}
+/* Labels on solid colour stay white whatever the theme. */
+:is(.bg-blue-600,.bg-blue-700,.bg-indigo-600,.bg-violet-600,.bg-purple-600,.bg-cyan-600,.bg-red-500,.bg-red-600,.bg-emerald-600,.bg-green-600,.from-blue-600,.from-violet-600,.from-purple-600,.from-indigo-600,.from-cyan-600){--color-white:#fff}
+/* A white label on a strong colour: the colour goes deep enough to carry it. */
+.text-white:is(.bg-blue-400,.bg-blue-500,.from-blue-400,.from-blue-500,.bg-indigo-400,.bg-indigo-500,.from-indigo-400,.from-indigo-500,.bg-violet-400,.bg-violet-500,.from-violet-400,.from-violet-500,.bg-purple-400,.bg-purple-500,.from-purple-400,.from-purple-500,.bg-fuchsia-400,.bg-fuchsia-500,.from-fuchsia-400,.from-fuchsia-500,.bg-cyan-400,.bg-cyan-500,.from-cyan-400,.from-cyan-500,.bg-sky-400,.bg-sky-500,.from-sky-400,.from-sky-500,.bg-teal-400,.bg-teal-500,.from-teal-400,.from-teal-500,.bg-red-400,.bg-red-500,.from-red-400,.from-red-500,.bg-rose-400,.bg-rose-500,.from-rose-400,.from-rose-500,.bg-pink-400,.bg-pink-500,.from-pink-400,.from-pink-500,.bg-emerald-400,.bg-emerald-500,.from-emerald-400,.from-emerald-500,.bg-green-400,.bg-green-500,.from-green-400,.from-green-500,.bg-orange-400,.bg-orange-500,.from-orange-400,.from-orange-500,.bg-amber-400,.bg-amber-500,.from-amber-400,.from-amber-500,.bg-yellow-400,.bg-yellow-500,.from-yellow-400,.from-yellow-500,.bg-nexus-accent,.from-nexus-accent,.bg-nexus-violet),.bg-nexus-accent:not(.text-black){--color-white:#fff;color:#fff;--color-blue-400:var(--nx-fillw);--color-blue-500:var(--nx-fillw);--color-indigo-400:var(--nx-fillw);--color-indigo-500:var(--nx-fillw);--color-violet-400:var(--nx-fillw);--color-violet-500:var(--nx-fillw);--color-purple-400:var(--nx-fillw);--color-purple-500:var(--nx-fillw);--color-fuchsia-400:var(--nx-fillw);--color-fuchsia-500:var(--nx-fillw);--color-cyan-400:var(--nx-fillw2);--color-cyan-500:var(--nx-fillw2);--color-sky-400:var(--nx-fillw2);--color-sky-500:var(--nx-fillw2);--color-teal-400:var(--nx-fillw2);--color-teal-500:var(--nx-fillw2);--color-red-400:#c62020;--color-red-500:#c62020;--color-rose-400:#c01f48;--color-rose-500:#c01f48;--color-pink-400:#b8236a;--color-pink-500:#b8236a;--color-emerald-400:#05795a;--color-emerald-500:#05795a;--color-green-400:#14803c;--color-green-500:#14803c;--color-orange-400:#b34a08;--color-orange-500:#b34a08;--color-amber-400:#975505;--color-amber-500:#975505;--color-yellow-400:#805906;--color-yellow-500:#805906;--color-nexus-accent:var(--nx-fillw);--color-nexus-violet:var(--nx-fillw);--color-nexus-cyan:var(--nx-fillw2)}
+.bg-nexus-accent:not(.text-black) span{color:#fff!important}
+.text-black[class*="bg-green-500/"]{background-color:var(--color-green-500)}.text-black[class*="bg-orange-500/"]{background-color:var(--color-orange-500)}.text-black[class*="bg-cyan-500/"]{background-color:var(--color-cyan-500)}.text-black[class*="bg-emerald-500/"]{background-color:var(--color-emerald-500)}.text-black[class*="bg-amber-500/"]{background-color:var(--color-amber-500)}.text-white[class*="bg-fuchsia-500/"]{background-color:var(--nx-fillw);--color-white:#fff}
+/* ── Always dark: players, and text on pictures ── */
+html :is(.nx-dark,[data-nx-art=on] .hm-hero,.pb-view,.fixed.bg-black,.bg-black:has(video),.nxw-hero:not(.skel),.nxw-rating,.nxw-poster-fallback,.fixed:has(>video),.fixed:has(#ejs-game-container),[data-nx-dark]){--nx-w:255 255 255;--nx-k:0 0 0;--nx-s:20 22 40;--nx-bgc:8 9 20;--nx-bg:#08090f;--nx-surf:#141628;--color-white:#fff;--color-black:#000;--nx-ok:#4ade9f;--nx-warn:#fbc54a;--nx-bad:#ff8fa0;--nx-acc:var(--nx-dacc);--nx-acc2:var(--nx-dacc2);--nx-accc:var(--nx-daccc);--nx-acc2c:var(--nx-dacc2c);--color-nexus-accent:var(--nx-dacc);--color-nexus-cyan:var(--nx-dacc2);--color-nexus-muted:#b9bdd0;--color-gray-400:#c3c6d6;--color-gray-500:#b0b4c8;--color-blue-300:var(--nx-dacc);--color-blue-400:var(--nx-dacc);--color-indigo-300:var(--nx-dacc);--color-indigo-400:var(--nx-dacc);--color-violet-300:var(--nx-dacc);--color-violet-400:var(--nx-dacc);--color-purple-300:var(--nx-dacc);--color-purple-400:var(--nx-dacc);--color-fuchsia-300:var(--nx-dacc);--color-fuchsia-400:var(--nx-dacc);--color-cyan-200:var(--nx-dacc2);--color-cyan-300:var(--nx-dacc2);--color-cyan-400:var(--nx-dacc2);--color-sky-200:var(--nx-dacc2);--color-sky-300:var(--nx-dacc2);--color-sky-400:var(--nx-dacc2);--color-teal-200:var(--nx-dacc2);--color-teal-300:var(--nx-dacc2);--color-teal-400:var(--nx-dacc2);--color-emerald-300:#6ee7b7;--color-emerald-400:#34d399;--color-green-400:#4ade80;--color-amber-300:#fcd34d;--color-amber-400:#fbbf24;--color-yellow-300:#fde047;--color-yellow-400:#facc15;--color-red-300:#fca5a5;--color-red-400:#f87171;--color-rose-300:#fda4af;--color-rose-400:#fb7185;--color-pink-400:#f472b6;--color-orange-400:#fb923c;--nx-line:rgb(255 255 255 / .16);--acc:var(--nx-dacc);--acc2:var(--nx-dacc2);--text:#fff;--dim:rgb(255 255 255 / .8);--faint:rgb(255 255 255 / .72);--line:rgb(255 255 255 / .16);--panel:#141628;--panel2:#141628;--ok:#4ade9f;--warn:#fbc54a;--bad:#ff8fa0;color:#fff;color-scheme:dark}
+/* ── Light themes: the status colours need their dark shades ── */
+html[data-nx-mode=light]{--color-emerald-100:#04513b;--color-emerald-200:#04513b;--color-emerald-300:#04694b;--color-emerald-400:#04694b;--color-emerald-500:#057a56;--color-emerald-900:#d3f5e6;--color-emerald-950:#e8faf2;
+--color-green-200:#0b5228;--color-green-300:#0b6a31;--color-green-400:#0b6a31;--color-green-500:#0d7a38;--color-green-900:#d8f5e0;--color-green-950:#eafaee;--color-lime-300:#3f6212;--color-lime-400:#3f6212;--color-lime-500:#4d7c0f;--color-lime-950:#f3fbe2;
+--color-red-200:#8f1414;--color-red-300:#a81818;--color-red-400:#b81c1c;--color-red-500:#c62020;--color-red-900:#fbdcdc;--color-red-950:#fdeeee;--color-rose-200:#8f1239;--color-rose-300:#a8123b;--color-rose-400:#b01235;--color-rose-500:#c81e4a;--color-rose-900:#fcdde5;--color-rose-950:#fef0f3;
+--color-pink-200:#831843;--color-pink-300:#9d174d;--color-pink-400:#ad1a5c;--color-pink-500:#c02569;--color-pink-900:#fbdcec;--color-pink-950:#fdf0f7;
+--color-orange-200:#7c2d12;--color-orange-300:#8f3a0c;--color-orange-400:#9a3d08;--color-orange-500:#b34a08;--color-orange-900:#ffe6d1;--color-orange-950:#fff4ea;
+--color-amber-100:#6b3a06;--color-amber-200:#6b3a06;--color-amber-300:#7a4306;--color-amber-400:#854a05;--color-amber-500:#935405;--color-amber-900:#fdeec4;--color-amber-950:#fff8e3;--color-yellow-200:#6b4a06;--color-yellow-300:#6f4d06;--color-yellow-400:#765206;--color-yellow-500:#805906;--color-yellow-900:#fbf0bd;--color-yellow-950:#fffbe0}
+/* ── Discover and What to watch (their own stylesheet) ── */
+html :is(.nxw,.nxw-hero,.nxw-rating,.nxw-poster-fallback){--bg:var(--nx-bg);--panel:var(--nx-surf);--panel2:rgb(var(--nx-w) / .1);--line:rgb(var(--nx-w) / .13);--text:rgb(var(--nx-w));--dim:rgb(var(--nx-w) / .78);--faint:rgb(var(--nx-w) / .7);--acc:var(--nx-acc2);--acc2:var(--nx-acc);--hot:var(--nx-fill);--ok:var(--nx-ok);--warn:var(--nx-warn)}
+html .nxw .nxw-btn:is(.primary,.get,.surprise){background:var(--nx-fill);color:var(--nx-on);border-color:transparent;box-shadow:none}
+html .nxw .nxw-chip.on{background:rgb(var(--nx-accc) / .2);border-color:var(--nx-acc);color:rgb(var(--nx-w))}
+html .nxw .nxw-chip.has-files{color:var(--nx-ok)}html .nxw .nxw-toast{background:var(--nx-surf)}
+html .nxw .nxw-eyebrow{text-transform:none;letter-spacing:0;font-size:14px;font-weight:600}
+html .nxw :is(h1,h2,h3){font-family:var(--nx-display);font-weight:600}
+html[data-nx-tab=discover] .nxw-head h1{display:none}html .nxw .nxw-hero.skel{background:var(--panel2)}
+/* ── The mark and the round picture keep white on colour ── */
+.nexus-sidebar-desktop .w-8.h-8{--color-white:#fff;color:#fff;background:linear-gradient(135deg,var(--nx-fillw2),var(--nx-fillw))!important;box-shadow:none!important}
+.nexus-sidebar-desktop p.uppercase{text-transform:none;opacity:1;letter-spacing:0}
+.nexus-content-area .uppercase:not(.font-mono){text-transform:none}
+::placeholder{color:rgb(var(--nx-w) / .7)!important;opacity:1}
+/* Dimmed small print is still print. */
+.nexus-content-area :is(span,p,summary):is(.opacity-30,.opacity-40,.opacity-50,.opacity-60),.nexus-content-area div:is(.opacity-20,.opacity-30,.opacity-40,.opacity-50):has(>p){opacity:.88}
+.bg-nexus-accent>span.opacity-60{opacity:1!important}
+.scrollbar-none,.scrollbar-hide{scrollbar-width:none}
+.nx-mhero+.absolute button,.nx-mhero~* .h-1\.5.rounded-full,button.h-1\.5.rounded-full{min-height:0!important;min-width:0!important;height:6px}
+/* Deleting films is the owner's (the server refuses anyone else). */
+html:not([data-nx-admin="1"]) button[title^=Delete]:is(.hover\:bg-red-500\/20,.hover\:bg-red-500\/40){display:none}
+/* Big screens use the TV layout: same bar, and room for the search icon. */
+.nexus-tv-mode .nxa-bar button[aria-current=page]{background:none;box-shadow:none;border-color:var(--acc)!important}
+.nexus-tv-mode .relative>svg.absolute~input{padding-left:48px!important}
+/* ── Movement ── */
+html[data-nx-motion=off] *:not(.nxa-spin):not(.animate-spin),html[data-nx-motion=off] *::before,html[data-nx-motion=off] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+html:not([data-nx-motion=full]) :is(.text-gradient-animated,.orb,.neon-border::before,.animate-breathe){animation:none!important}
+@media(prefers-reduced-motion:reduce){.nx-bg b{animation:none!important;inset:0!important}*:not(.nxa-spin):not(.animate-spin),*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+/* ── "Keep this look?" ── */
+.nx-trybar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:4800;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 20px);padding:8px 8px 8px 18px;border-radius:999px;background:var(--nx-surf);color:rgb(var(--nx-w));border:1px solid rgb(var(--nx-w) / .2);box-shadow:0 14px 40px rgb(0 0 0 / .35);font:600 14px var(--font-sans)}
+.nx-trybar span{min-width:0;margin-right:6px}
+.nx-trybar button{min-height:44px;padding:0 16px;border:0;border-radius:999px;background:rgb(var(--nx-w) / .1);color:inherit;font:inherit;white-space:nowrap;cursor:pointer}
+.nx-trybar button.go{background:var(--nx-fill);color:var(--nx-on)}
+@media(max-width:767px){.nx-trybar{bottom:calc(84px + env(safe-area-inset-bottom));padding-left:14px;font-size:13.5px}.nx-trybar button{padding:0 12px}}
+/* ── Side menu width ── */
+@media(min-width:768px){
+html[data-nx-side=compact] .nexus-sidebar-desktop{width:76px}
+html[data-nx-side=compact] .nexus-sidebar-desktop :is(nav button>span,.md\:block:has(>p),.nx-side-more,button[aria-haspopup]>:not(:first-child)){display:none!important}
+html[data-nx-side=compact] .nexus-sidebar-desktop nav button[data-gpnav]{justify-content:center}
+}
+@media(min-width:768px) and (max-width:1080px){
+html:not([data-nx-side=expanded]) .nexus-sidebar-desktop{width:76px}
+html:not([data-nx-side=expanded]) .nexus-sidebar-desktop :is(nav button>span,.md\:block:has(>p),.nx-side-more,button[aria-haspopup]>:not(:first-child)){display:none!important}
+html:not([data-nx-side=expanded]) .nexus-sidebar-desktop nav button[data-gpnav]{justify-content:center}
+}

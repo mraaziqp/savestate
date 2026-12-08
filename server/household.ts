@@ -86,7 +86,7 @@ const ALWAYS: Pattern[] = [
   /^\/api\/plans(\/me)?$/, "/api/health", "/api/household/", "/api/art/", "/api/media/img-proxy", "/api/media/poster", "/api/media/backdrop",
   "/api/media/episode-poster", "/api/client-issues/report", "/api/host/info", "/api/host/public-profile", "/api/host/readiness",
   "/api/torrent/download-status", "/api/updates/", "/api/downloads/", "/api/music/cover", "/api/music/scan-progress",
-  "/api/system/stats", "/api/hosts/my-requests",
+  "/api/system/stats", "/api/hosts/my-requests", "/api/appearance",
 ];
 // Requests that mean someone is watching, listening or playing (time allowance).
 const ACTIVITY = /^\/api\/(media\/(stream|file|hls\/segment|progress)|music\/stream|emulator\/|games\/[^/]+\/(launch|play)|codex\/books\/[^/]+\/file)/;

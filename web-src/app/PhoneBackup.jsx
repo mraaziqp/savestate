@@ -97,24 +97,23 @@ const isPic = (f) => f.kind === "photo" || f.kind === "video";
 const binThumbUrl = (id) => `/api/phone/mine/thumb?bin=${encodeURIComponent(id)}&token=${encodeURIComponent(token())}`;
 const browserShows = (name) => /\.(jpe?g|png|gif|webp|avif)$/i.test(name);
 const PB_CSS = `
-.pb-hero{background:linear-gradient(135deg,rgba(168,85,247,.22),rgba(34,211,238,.12));border:1px solid rgba(168,85,247,.28)}
 .pb-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:28px 16px;border:2px dashed rgba(255,255,255,.2);border-radius:16px;cursor:pointer;transition:background .15s,border-color .15s;background:rgba(255,255,255,.03)}
 .pb-drop:hover,.pb-drop.over{border-color:var(--hot);background:rgba(168,85,247,.10)}
 .pb-drop b{font-size:17px}
 .pb-stats{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .pb-stat{background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-width:88px}
 .pb-stat b{display:block;font-size:17px}.pb-stat span{font-size:12px;color:var(--dim)}
-.pb-meter{height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:4px}.pb-meter i{display:block;height:100%;background:linear-gradient(90deg,var(--hot),var(--acc))}
+.pb-meter{height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:4px}.pb-meter i{display:block;height:100%;background:var(--acc2);border-radius:99px}
 .pb-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
 .pb-chip{border:1px solid var(--line);background:transparent;color:var(--dim);border-radius:99px;padding:6px 12px;font-size:13px;cursor:pointer}
-.pb-chip.on{background:var(--hot);border-color:var(--hot);color:#fff}
-.pb-month{position:sticky;top:0;z-index:2;background:rgba(14,15,29,.92);backdrop-filter:blur(6px);padding:10px 6px 6px 0;display:flex;justify-content:space-between;font-size:14px}
-.pb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:4px;margin-bottom:8px}
+.pb-chip{min-height:40px}.pb-chip.on{background:var(--nx-fill);border-color:transparent;color:var(--nx-on)}
+.pb-month{position:sticky;top:0;z-index:2;background:var(--nx-surf);border-radius:8px;padding:10px;margin:0 -10px;display:flex;justify-content:space-between;font-size:16px;font-family:var(--nx-display)}
+.pb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--nx-tile),1fr));gap:calc(var(--nx-gap)*.3);margin-bottom:8px}
 @media(max-width:480px){.pb-grid{grid-template-columns:repeat(3,1fr);gap:3px}}
 .pb-tile{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:rgba(255,255,255,.05);border:0;padding:0;cursor:pointer;color:inherit;display:grid;place-items:center}
 .pb-tile img{width:100%;height:100%;object-fit:cover;display:block}
 .pb-tile .pb-badge{position:absolute;left:5px;bottom:5px;background:rgba(0,0,0,.6);border-radius:99px;padding:2px 6px;font-size:11px;display:flex;gap:3px;align-items:center;color:#fff}
-.pb-tile .pb-ok{position:absolute;right:5px;bottom:5px;background:rgba(0,0,0,.6);border-radius:99px;padding:2px;color:var(--ok);display:flex}
+.pb-tile .pb-ok{position:absolute;right:5px;bottom:5px;background:rgba(0,0,0,.6);border-radius:99px;padding:2px;color:#4ade9f;display:flex}
 .pb-tile .pb-tick{position:absolute;right:6px;top:6px;width:22px;height:22px;border-radius:99px;border:2px solid #fff;background:rgba(0,0,0,.35);display:grid;place-items:center;color:#fff}
 .pb-tile.sel{outline:3px solid var(--hot);outline-offset:-3px}.pb-tile.sel .pb-tick{background:var(--hot);border-color:var(--hot)}
 .pb-tile .pb-name{font-size:11px;padding:6px;text-align:center;word-break:break-all;color:var(--dim)}
@@ -122,6 +121,7 @@ const PB_CSS = `
 .pb-file{display:flex;align-items:center;gap:12px;width:100%;padding:10px 8px;border:0;border-top:1px solid var(--line);background:none;color:inherit;text-align:left;min-height:56px}
 .pb-file:hover{background:rgba(255,255,255,.04)}.pb-file.sel{background:rgba(168,85,247,.16)}
 .pb-file .pb-ic{flex:none;width:42px;height:42px;border-radius:10px;overflow:hidden;display:grid;place-items:center;background:rgba(255,255,255,.06)}.pb-file .pb-ic img{width:100%;height:100%;object-fit:cover}.pb-file .pb-ic .pb-name{font-size:0}
+.pb-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(var(--nx-tile) + 16px),1fr));gap:12px}.pb-tiles .pb-file{flex-direction:column;align-items:stretch;border:1px solid var(--line);border-radius:calc(var(--nx-r)*.7);padding:10px;gap:8px;position:relative}.pb-tiles .pb-file .pb-ic{width:100%;height:auto;aspect-ratio:4/3}.pb-tiles .pb-file .pb-t{flex:none;width:100%}.pb-tiles .pb-file>svg{position:absolute;top:16px;right:16px}
 .pb-file .pb-t{flex:1;min-width:0}.pb-file .pb-t b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .pb-view{position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;flex-direction:column;color:#fff}
 .pb-view-top,.pb-view-bottom{display:flex;align-items:center;gap:8px;padding:10px 12px;flex-wrap:wrap}
@@ -257,6 +257,7 @@ export function PhoneBackup({ videosOnly = false }) {
   const [folder, setFolder] = useState("");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState("name");
+  const [tiles, setTiles] = useState(() => store.get("nx_cloud_tiles", "") === "1");
   const [moving, setMoving] = useState(false);
   const inFiles = mode === "files";
   const pickDoc = useRef(null);
@@ -323,13 +324,13 @@ export function PhoneBackup({ videosOnly = false }) {
   const counts = useMemo(() => ({ all: files.length, photo: files.filter((f) => f.kind === "photo").length, video: files.filter((f) => f.kind === "video").length }), [files]);
   const folders = useMemo(() => (mine?.folders ?? []).filter((x) => (folder ? x.startsWith(`${folder}/`) : true) && !x.slice(folder ? folder.length + 1 : 0).includes("/")), [mine, folder]);
   const shown = useMemo(() => {
-    if (!inFiles) return filter === "all" ? files : files.filter((f) => f.kind === filter);
     const need = q.trim().toLowerCase();
+    if (!inFiles) return files.filter((f) => (filter === "all" || f.kind === filter) && (!need || `${f.name} ${f.month ? monthName(f.month) : ""}`.toLowerCase().includes(need)));
     const list = need ? everything.filter((f) => f.name.toLowerCase().includes(need)) : everything.filter((f) => f.folder === folder);
     const ext = (n) => n.slice(n.lastIndexOf(".") + 1).toLowerCase();
     return [...list].sort((a, b) => sort === "new" ? b.mtime - a.mtime : sort === "big" ? b.size - a.size : (sort === "type" ? ext(a.name).localeCompare(ext(b.name)) : 0) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   }, [everything, files, filter, inFiles, folder, q, sort]);
-  const setView2 = (m) => { setMode(m); store.set("nx_cloud_view", m); setView(null); setShow(240); endSelect(); };
+  const setView2 = (m) => { setMode(m); store.set("nx_cloud_view", m); setView(null); setQ(""); setShow(240); endSelect(); };
   const newFolder = async () => {
     const n = window.prompt("Name the new folder");
     if (!n?.trim()) return;
@@ -464,12 +465,14 @@ export function PhoneBackup({ videosOnly = false }) {
             <div className="nxa-row" style={{ gap: 6, flexWrap: "wrap", flex: 1 }}>
               <input className="nxa-input sm" style={{ flex: "1 1 160px", width: "auto" }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search everything" aria-label="Search your files" />
               <select className="nxa-input sm" style={{ width: "auto" }} value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort"><option value="name">Name</option><option value="new">Newest</option><option value="big">Biggest</option><option value="type">Type</option></select>
+              <button className="nxa-btn sm" aria-pressed={tiles} onClick={() => { store.set("nx_cloud_tiles", tiles ? "" : "1"); setTiles(!tiles); }}>{tiles ? "List" : "Grid"}</button>
               <button className="nxa-btn sm" onClick={newFolder}><Icon name="folder" /> New folder</button>
             </div>
           ) : videosOnly ? <span className="nxa-dim">{counts.video} video{counts.video === 1 ? "" : "s"}</span> : <div className="nxa-row" style={{ gap: 6, flexWrap: "wrap" }}>
             {[["all", "All"], ["photo", "Photos"], ["video", "Videos"]].map(([k, l]) => (
               <button key={k} className={`pb-chip${filter === k ? " on" : ""}`} onClick={() => { setFilter(k); setShow(240); }}>{l} {counts[k]}</button>
             ))}
+            {files.length > 0 && <input className="nxa-input sm" style={{ flex: "1 1 150px", width: "auto", maxWidth: 260 }} value={q} onChange={(e) => { setQ(e.target.value); setShow(240); }} placeholder="Name or month" aria-label="Search your photos" />}
           </div>}
           <div className="nxa-row" style={{ gap: 6 }}>
             {shown.length > 0 && (selecting
@@ -487,18 +490,18 @@ export function PhoneBackup({ videosOnly = false }) {
                 <div className="nxa-row nxa-wrap" style={{ gap: 6 }}><button className="nxa-link" onClick={() => { setFolder(""); endSelect(); }}>Files</button>
                   {folder.split("/").map((p, i, a) => <React.Fragment key={i}><span className="nxa-faint">›</span>{i === a.length - 1 ? <b>{p}</b> : <button className="nxa-link" onClick={() => { setFolder(a.slice(0, i + 1).join("/")); endSelect(); }}>{p}</button>}</React.Fragment>)}</div>
                 <button className="nxa-btn sm danger" disabled={working} onClick={removeFolder}><Icon name="trash" /> Delete folder</button></div>}
-              {!q && folders.map((x) => <button key={x} className="pb-file" onClick={() => { setFolder(x); endSelect(); }}><span className="pb-ic" style={{ color: "var(--acc)" }}><Icon name="folder" size={20} /></span><span className="pb-t"><b>{x.split("/").pop()}</b></span><Ico name="right" /></button>)}
+              <div className={tiles ? "pb-tiles" : undefined}>{!q && folders.map((x) => <button key={x} className="pb-file" onClick={() => { setFolder(x); endSelect(); }}><span className="pb-ic" style={{ color: "var(--acc)" }}><Icon name="folder" size={20} /></span><span className="pb-t"><b>{x.split("/").pop()}</b></span><Ico name="right" /></button>)}
               {shown.slice(0, show).map((f, i) => (
                 <button key={f.path} className={`pb-file${sel.has(f.path) ? " sel" : ""}`} aria-pressed={selecting ? sel.has(f.path) : undefined} onClick={() => selecting ? toggle(f.path) : setView(i)}>
                   <span className="pb-ic"><Thumb f={f} thumbs={mine.thumbs} /></span>
                   <span className="pb-t"><b>{f.name}</b><span className="nxa-faint" style={{ fontSize: 12.5 }}>{size(f.size)} · {dateOf(f)}{q && f.folder ? ` · ${f.folder}` : ""}</span></span>
                   {selecting && sel.has(f.path) && <Icon name="check" />}
-                </button>))}
+                </button>))}</div>
               {!shown.length && !(folders.length && !q) && <p className="nxa-sub" style={{ textAlign: "center", padding: "26px 10px" }}>{q ? "Nothing called that." : folder ? "This folder is empty." : "No files yet. Add some above."}</p>}
             </>)
           : !shown.length ? (
-            <div style={{ textAlign: "center", padding: "28px 10px" }} className="nxa-sub">
-              <Ico name="image" size={36} /><p style={{ margin: "8px 0 0" }}>{files.length ? "Nothing of this kind yet." : "Nothing saved yet. Choose some photos above to start."}</p>
+            <div style={{ display: "grid", justifyItems: "center", textAlign: "center", padding: "28px 10px" }} className="nxa-sub">
+              <Ico name="image" size={36} /><p style={{ margin: "8px 0 0" }}>{q ? "Nothing matches that." : files.length ? "Nothing of this kind yet." : "Nothing saved yet. Choose some photos above to start."}</p>
             </div>)
           : months.map(([m, list]) => (
             <section key={m}>

@@ -7,7 +7,7 @@ import { api } from "./lib.jsx";
 
 const CSS = `
 .nxpa{position:fixed;right:16px;bottom:88px;z-index:60;display:flex;flex-direction:column;align-items:flex-end;gap:6px;font:600 13px/1.2 system-ui}
-.nxpa-btn{display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(12,12,24,.88);color:#fff;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.nxpa-btn{display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:#0c0c18;color:white;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.35)}
 .nxpa-btn:hover{border-color:rgba(255,255,255,.3)}
 .nxpa-btn[data-on=true]{background:rgba(245,158,11,.92);border-color:#fbbf24;color:#1a1204}
 .nxpa-btn:disabled{opacity:.6;cursor:default}

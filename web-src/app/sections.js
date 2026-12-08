@@ -36,6 +36,7 @@ export const SECTIONS = {
   ] },
   account: { label: "My Account", short: "Account", tabs: [
     { id: "account", label: "Overview" },
+    { id: "appearance", label: "Appearance" },
     { id: "plans", label: "Plan" },
     { id: "profile", label: "Profile" },
     { id: "household", label: "Family profiles" },

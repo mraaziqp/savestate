@@ -11,10 +11,12 @@
 import "./devices.js";
 import "./savesync.js";
 import { sectionOf, openTabs } from "./sections.js";
+import { startTheme } from "./theme.js";
 
 (() => {
   if (window.__nexusBoot) return;
   window.__nexusBoot = true;
+  startTheme();
 
   const KEY = "nexus_token";
   const read = () => { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };
@@ -128,7 +130,7 @@ import { sectionOf, openTabs } from "./sections.js";
   const profileId = () => { try { return JSON.parse(atob(read().split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).profileId ?? null; } catch { return null; } };
   try {
     const tabs = JSON.parse(localStorage.getItem("nexus_profile_tabs") || "null");
-    if (profileId() && Array.isArray(tabs)) window.__nxAllow = new Set(["home", ...tabs]);
+    if (profileId() && Array.isArray(tabs)) window.__nxAllow = new Set(["home", "appearance", ...tabs]);
     else localStorage.removeItem("nexus_profile_tabs");
   } catch { /* private mode */ }
   // The menu (sections.js): which of the five places to show, and which page

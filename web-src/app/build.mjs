@@ -17,6 +17,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
+import { SECTIONS } from "./sections.js";
+import { unthemeCompiled, themeCompiled, themeFiles, themePlugin } from "./theme-build.mjs";
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
 const dist = path.join(root, "dist");
@@ -29,6 +32,8 @@ const find = (prefix) => {
   if (!f) throw new Error(`no ${prefix}*.js in dist/assets`);
   return f;
 };
+const ledger = path.join(here, "themed.json");
+unthemeCompiled(assets, ledger); // patches look for the original colours (theme-build.mjs)
 const shellFile = find("index-");
 const rev = /-(r\d+)\.js$/.exec(shellFile)?.[1] ?? "r0";
 const emulationHub = find("EmulationHub-");
@@ -67,7 +72,7 @@ await esbuild.build({
   bundle: true, format: "esm", minify: true, target: "es2020",
   jsx: "transform", jsxFactory: "React.createElement", jsxFragment: "React.Fragment",
   outfile: path.join(assets, appOut), legalComments: "none",
-  plugins: [{
+  plugins: [themePlugin, {
     name: "host-bundle",
     setup(b) {
       b.onResolve({ filter: /^react$/ }, () => ({ path: "react", namespace: "host" }));
@@ -646,7 +651,7 @@ shell = patch(shell, "become a host one button","x===\"become-host\"&&(0,e.jsxs)
 // under "More about hosting" for anyone curious (2026-11-16).
 shell = patch(shell, "become a host details", "More about hosting (for the technically curious)",
   'children:(0,e.jsx)(NxHostSetup,{})}),(0,e.jsx)(il,{})]}),',
-  'children:(0,e.jsx)(NxHostSetup,{})}),(0,e.jsxs)("details",{style:{margin:"4px 24px 24px"},children:[(0,e.jsx)("summary",{style:{cursor:"pointer",color:"#94a3b8",fontSize:14,padding:"10px 0"},children:"More about hosting (for the technically curious)"}),(0,e.jsx)(il,{})]})]}),');
+  'children:(0,e.jsx)(NxHostSetup,{})}),(0,e.jsxs)("details",{style:{margin:"4px 24px 24px"},children:[(0,e.jsx)("summary",{style:{cursor:"pointer",color:"rgb(var(--nx-w))",fontSize:14,padding:"10px 0"},children:"More about hosting (for the technically curious)"}),(0,e.jsx)(il,{})]})]}),');
 
 // Nothing listens on 127.0.0.1:17374 any more (the PowerShell launcher that
 // used it is gone; the PC launcher and the app use 17373). Asking it anyway
@@ -744,6 +749,31 @@ shell = patch(shell, "games inner tabs hidden", 'style:{display:"none"},classNam
 shell = patch(shell, "scan and library setup are the owner's", 'style:document.documentElement.dataset.nxAdmin?void 0:{display:"none"},className:"flex items-center gap-2",children:[(0,e.jsxs)("button",{onClick:l,disabled:d,',
   'className:"flex items-center gap-2",children:[(0,e.jsxs)("button",{onClick:l,disabled:d,', 'style:document.documentElement.dataset.nxAdmin?void 0:{display:"none"},className:"flex items-center gap-2",children:[(0,e.jsxs)("button",{onClick:l,disabled:d,');
 shell = patch(shell, "nav labels left", "hidden md:block relative z-10 text-left text-[13px]", "hidden md:block relative z-10 text-[13px]", "hidden md:block relative z-10 text-left text-[13px]");
+// Gaming opens on GamesHome.jsx instead of the old hub's banners (2026-12-09).
+shell = patch(shell, "games home component", "NxGamesHome=(0,s.lazy)", "NxAccount=(0,s.lazy)(", "NxGamesHome=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.GamesHome}))),NxLast=p=>(0,e.jsx)(\"div\",{style:{order:9},children:(0,e.jsx)(p.C,p)}),NxAccount=(0,s.lazy)(");
+shell = patch(shell, "games home", "(0,e.jsx)(NxGamesHome,{", 'I=x?C[x]??[]:[];return(0,e.jsxs)("div",{className:"space-y-6 max-w-6xl"',
+  'I=x?C[x]??[]:[];if(1)return(0,e.jsx)(NxGamesHome,{games:t,loading:a,play:f,all:()=>r(),platform:n,recent:b.recentlyPlayed,fresh:b.tryNew,setUp:N,setUpState:k,setUpText:y,scan:l,scanning:d,kinds:Us.filter(g=>p[g.key]>0).map(g=>({key:g.key,label:g.label,count:p[g.key],open:()=>{if(g.key==="splitscreen")window.dispatchEvent(new CustomEvent("nexus:where",{detail:"splitscreen"}));r()}}))});return(0,e.jsxs)("div",{className:"space-y-6 max-w-6xl"');
+shell = patch(shell, "local folder offer last", "(0,e.jsx)(NxLast,{C:Ro,", "(0,e.jsx)(Ro,{onSetup", "(0,e.jsx)(NxLast,{C:Ro,onSetup");
+shell = patch(shell, "games header for admins", 'Je&&(0,e.jsxs)("div",{className:"nx-admin-only flex items-center gap-2",children:[(0,e.jsxs)("button",{onClick:()=>S("access")', 'Je&&(0,e.jsxs)("div",{className:"flex items-center gap-2",children:[(0,e.jsxs)("button",{onClick:()=>S("access")', 'Je&&(0,e.jsxs)("div",{className:"nx-admin-only flex items-center gap-2",children:[(0,e.jsxs)("button",{onClick:()=>S("access")');
+shell = patch(shell, "games count gone", 'className:"hidden items-center gap-3 text-[10px] font-mono text-white/30"', 'className:"hidden md:flex items-center gap-3 text-[10px] font-mono text-white/30"', 'className:"hidden items-center gap-3 text-[10px] font-mono text-white/30"');
+// The page heading says what the menu and the bar say.
+{
+  const names = { ...Object.fromEntries(Object.values(SECTIONS).flatMap((s) => s.tabs.map((t) => [t.id, t.label]))), account: "My Account", media: "Media", library: "Gaming" };
+  shell = shell.replace(/children:\(\{[^{}]*\}\)\[x\]\?\?ql\[x\]/, "children:ql[x]");
+  shell = patch(shell, "page headings", ")[x]??ql[x]", "children:ql[x]??x.charAt(0)", `children:(${JSON.stringify(names)})[x]??ql[x]??x.charAt(0)`);
+}
+shell = patch(shell, "games back link", '" All my games"', '" Game Hub"', '" All my games"');
+// Theme Studio and the themed background (2026-12-09). The old one was a solid
+// colour, a grid, four blurred orbs and a dark vignette over all of it.
+shell = patch(shell, "appearance page known", '"brain","appearance",', '"storagelib","brain","myfiles",', '"storagelib","brain","appearance","myfiles",');
+shell = patch(shell, "appearance title", 'appearance:"Appearance",', 'ql={home:"Home",', 'ql={home:"Home",appearance:"Appearance",');
+shell = patch(shell, "appearance component", "NxTheme=(0,s.lazy)", "NxAccount=(0,s.lazy)(", "NxTheme=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.ThemeStudio}))),NxSide=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.SideStorage}))),NxAccount=(0,s.lazy)(");
+shell = patch(shell, "appearance drawn", 'x==="appearance"&&', 'x==="home"&&(0,e.jsx)(NxHome,{}),', 'x==="home"&&(0,e.jsx)(NxHome,{}),x==="appearance"&&(0,e.jsx)(NxTheme,{}),');
+shell = patch(shell, "themed background", 'className:"nx-bg"', /style:\{background:"#06061A"\},children:\[\(0,e\.jsx\)\("div",\{className:"absolute inset-0 pointer-events-none",style:\{background:"radial-gradient\(ellipse 110%.{0,2200}?rgba\(0,0,0,0\.55\) 100%\)"\}\}\),/,
+  'children:[(0,e.jsxs)("div",{className:"nx-bg","aria-hidden":!0,children:[(0,e.jsx)("i",{}),(0,e.jsx)("b",{})]}),');
+// The side menu's foot shows how full My Cloud is; Get the App is in My Account.
+shell = patch(shell, "side storage", "(0,e.jsx)(NxSide,{})", /\(0,e\.jsxs\)\("button",\{onClick:\(\)=>r\?\.\(\),className:"hidden md:flex items-center gap-2 px-3 py-2 rounded-xl transition-all w-full text-left".{0,900}?ml-auto flex-none"\}\)\]\}\),/,
+  "(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxSide,{})}),");
 shell = patch(shell, "media title", 'media:"Media"', /media:"Movies(?: & TV)?"/, 'media:"Media"');
 shell = patch(shell, "cloud title", 'phonebackup:"My Cloud"', /phonebackup:"(?:Photos|Phone Backup)"/, 'phonebackup:"My Cloud"');
 shell = patch(shell, "booklet title", 'photos:"Photo albums",', /photos:"(?:Photos|Photo Booklet)",/, 'photos:"Photo albums",');
@@ -1518,6 +1548,55 @@ writeFileSync(path.join(assets, find("AppDownloadPage-")), `export{DownloadCentr
   }
   if (swapped) console.log(`plain error messages: ${swapped} replaced`);
 }
+
+// 4b2. Media opens on films, not on counts. The owner's disk and artwork tools
+//      are behind a "Library tools" button; the rows below are unchanged.
+{
+  const file = path.join(assets, find("MediaHub-"));
+  let hub = readFileSync(file, "utf8");
+  hub = patch(hub, "media head", 'className:"nx-mhead relative', 'className:"relative rounded-2xl md:rounded-3xl overflow-hidden",style:{border:"1px solid rgba(34,211,238,0.18)"', 'className:"nx-mhead relative rounded-2xl md:rounded-3xl overflow-hidden",style:{border:"1px solid rgba(34,211,238,0.18)"');
+  hub = patch(hub, "media title gone", 'className:"nx-mold flex items-start justify-between gap-3"', /className:"flex items-start justify-between gap-3",children:\(0,e\.jsxs\)\("div",\{children:\[\(0,e\.jsx\)\("p",\{className:"text-\[10px\] font-black uppercase tracking-\[0\.24em\] text-cyan-300",children:"Your library"/,
+    'className:"nx-mold flex items-start justify-between gap-3",children:(0,e.jsxs)("div",{children:[(0,e.jsx)("p",{className:"text-[10px] font-black uppercase tracking-[0.24em] text-cyan-300",children:"Your library"');
+  hub = patch(hub, "media counts gone", 'className:"nx-mold grid grid-cols-4', 'className:"grid grid-cols-4 md:grid-cols-6 gap-2 md:gap-3",children:[[{label:"Videos"', 'className:"nx-mold grid grid-cols-4 md:grid-cols-6 gap-2 md:gap-3",children:[[{label:"Videos"');
+  hub = patch(hub, "media tools button", "nx-mtool", /\$\{we==="search"\?"bg-cyan-400 text-black":"bg-white\/10 hover:bg-white\/15"\}`,children:"Search"\}\)\]/,
+    '${we==="search"?"bg-cyan-400 text-black":"bg-white/10 hover:bg-white/15"}`,children:"Find new"}),(0,e.jsx)("button",{onClick:()=>document.documentElement.toggleAttribute("data-nx-tools"),className:"nx-admin-only nx-mtool flex-none px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/15",children:"Library tools"})]');
+  hub = patch(hub, "media hero", "nx-mhero nx-dark", 'className:"w-full text-left rounded-2xl md:rounded-3xl overflow-hidden border border-white/10 relative group min-h-[220px]', 'className:"nx-mhero nx-dark w-full text-left rounded-2xl md:rounded-3xl overflow-hidden border border-white/10 relative group min-h-[220px]');
+  hub = patch(hub, "media hero no file size", "!1&&oe.size>0&&", "oe.size>0&&", "!1&&oe.size>0&&");
+  hub = patch(hub, "media hero picture", '(0,e.jsx)("i",{hidden:!0})', '(0,e.jsx)("div",{className:"absolute inset-0 bg-gradient-to-br from-cyan-500/20 via-blue-500/10 to-black"})', '(0,e.jsx)("i",{hidden:!0})');
+  hub = patch(hub, "where files are for admins", 'rt("cloud"),className:`nx-admin-only flex-none', 'rt("cloud"),className:`flex-none', 'rt("cloud"),className:`nx-admin-only flex-none');
+  writeFileSync(file, hub);
+  const mf = path.join(assets, find("MusicHub-"));
+  let mu = readFileSync(mf, "utf8");
+  mu = patch(mu, "music name", '" Your music"', '" NEXUS MUSIC"', '" Your music"');
+  mu = patch(mu, "music heading plain", 'className:"text-2xl font-bold flex items-center gap-2"', 'className:"text-2xl font-black bg-gradient-to-r from-purple-400 via-pink-500 to-cyan-400 bg-clip-text text-transparent flex items-center gap-2"', 'className:"text-2xl font-bold flex items-center gap-2"');
+  mu = patch(mu, "music on the page", "flex flex-col min-h-full text-white select-none", "flex flex-col min-h-full bg-[#07070d] text-white select-none", "flex flex-col min-h-full text-white select-none");
+  mu = patch(mu, "music head on the page", '"z-30 border-b border-white/[0.06] px-4 md:px-6 pb-3 space-y-3"', '"sticky top-0 z-30 bg-[#07070d]/95 backdrop-blur-xl border-b border-white/[0.06] px-4 md:px-6 pt-5 pb-3 space-y-3"', '"z-30 border-b border-white/[0.06] px-4 md:px-6 pb-3 space-y-3"');
+  mu = patch(mu, "music counts plain", '" songs"]', '" tracks · ",I.length," linked devices"]', '" songs"]');
+  mu = patch(mu, "music tabs plain", '{id:"collection",label:"Songs"}', '{id:"collection",label:"🎵 Collection"},{id:"discover",label:"🔍 Discover"},{id:"devices",label:"📱 Devices"},{id:"playlists",label:"📋 Playlists"},{id:"feed",label:"🌐 Feed"}',
+    '{id:"collection",label:"Songs"},{id:"discover",label:"Discover"},{id:"devices",label:"Devices"},{id:"playlists",label:"Playlists"},{id:"feed",label:"Feed"}');
+  mu = patch(mu, "music disk space for admins", 'title:"Host Storage Capacity",className:"nx-admin-only ', 'title:"Host Storage Capacity",className:"', 'title:"Host Storage Capacity",className:"nx-admin-only ');
+  writeFileSync(mf, mu);
+  for (const [chunk, list] of [["SetupRoleChooser-", [["Next-Gen Retro Gaming Hub", "Your cloud, media and games"], ["Choose how you want to use Nexus", "Choose how you want to use SaveState"], ["Connect to a Nexus host", "Connect to a SaveState host"]]], ["CodexLibrary-", [['tracking-tight text-white",children:"Nexus Codex"', 'tracking-tight text-white",children:"Your books"'], ["import titles into Nexus Codex.", "import titles."]]], ["PCGameHub-", [['"Your Gaming Library":"Nexus PC"', '"Your gaming library":"On this server"'], ['children:"PC Game Hub"', 'children:"PC games"']]]]) {
+    const cf = path.join(assets, find(chunk));
+    let c = readFileSync(cf, "utf8");
+    for (const [a, b] of list) c = patch(c, `plain names: ${b}`, b, a, b);
+    writeFileSync(cf, c);
+  }
+  // Profile: plain words, and no row of noughts for someone who hasn't played.
+  const pf = path.join(assets, find("ProfileManager-"));
+  let pm = readFileSync(pf, "utf8");
+  pm = patch(pm, "profile counts when there are some", "hidden:!(i?.summary?.gamesPlayed||f.length)", 'className:"grid grid-cols-2 sm:grid-cols-4 gap-3",', 'hidden:!(i?.summary?.gamesPlayed||f.length),className:"grid grid-cols-2 sm:grid-cols-4 gap-3",');
+  for (const [a, b] of [['["overview","Dashboard"]', '["overview","Overview"]'], ['"Cloud Saves ("', '"Game saves ("'], ['"Pairing & Access"', '"Devices"'], ['["activity","Timeline"]', '["activity","History"]'], ['"Administrator":"Verified Player"', '"Administrator":"Member"'],
+    ["Launch games from Emulation Hub to track playtime.", "Play something and it shows up here."]]) pm = patch(pm, `profile words: ${b}`, b, a, b);
+  writeFileSync(pf, pm);
+  // Movement "Off", and the device's own reduced-motion setting, also stop the animations run from script.
+  const vf = path.join(assets, find("vendor-motion-"));
+  writeFileSync(vf, patch(readFileSync(vf, "utf8"), "movement off", "dataset.nxMotion", "et.instantAnimations||et.skipAnimations||", 'et.instantAnimations||et.skipAnimations||document.documentElement.dataset.nxMotion==="off"||matchMedia("(prefers-reduced-motion:reduce)").matches||'));
+}
+
+// 4c. Colours become theme variables, last of all (theme-build.mjs).
+themeFiles(dist, here);
+console.log(`themed colours in the old pages: ${themeCompiled(assets, ledger)}`);
 
 // 5. Every chunk must still parse. A patch that lands mid-expression (a
 //    `const` after a comma) broke the whole site once (2026-10-15); stop here

@@ -131,18 +131,18 @@ export function Where({ games, render }) {
   const pcLike = d === "windows" || d === "linux";
   const options = pcLike
     ? [
-        ["all", "🎮 All Games"],
-        ["playtogether", "👥 Play Together"],
-        ["browser", "🌐 Browser Play"],
-        ["pc", "⚡ Local / PC Play"],
-        ["phone", "📱 On Phones"]
+        ["all", "All Games"],
+        ["playtogether", "Play Together"],
+        ["browser", "Browser Play"],
+        ["pc", "Local / PC Play"],
+        ["phone", "On Phones"]
       ]
     : [
-        ["all", "🎮 All Games"],
-        ["playtogether", "👥 Play Together"],
-        ["browser", "🌐 Browser Play"],
-        ["here", `📱 ${HERE_NAME[d]}`],
-        ["pc", "⚡ Needs a PC"]
+        ["all", "All Games"],
+        ["playtogether", "Play Together"],
+        ["browser", "Browser Play"],
+        ["here", `${HERE_NAME[d]}`],
+        ["pc", "Needs a PC"]
       ];
 
   const [pick, setPick] = useState(() => {

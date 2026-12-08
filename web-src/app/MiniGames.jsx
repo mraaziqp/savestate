@@ -26,7 +26,7 @@ const CSS = `
 .nxmg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}
 .nxmg-card{position:relative;display:flex;flex-direction:column;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:rgba(255,255,255,.035);text-align:left;padding:0;color:inherit;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
 .nxmg-card:hover,.nxmg-card:focus-within{transform:translateY(-4px);border-color:rgba(34,211,238,.45);box-shadow:0 18px 40px rgba(0,0,0,.45)}
-.nxmg-art{aspect-ratio:16/10;display:grid;place-items:center;position:relative;overflow:hidden;cursor:pointer;border:0;padding:0;width:100%;color:#fff}
+.nxmg-card .nxmg-art{aspect-ratio:16/10;display:grid;place-items:center;position:relative;overflow:hidden;cursor:pointer;border:0;padding:0;width:100%;color:white}
 .nxmg-art img{width:100%;height:100%;object-fit:cover;display:block}
 .nxmg-art .nxmg-initial{font-size:54px;font-weight:900;letter-spacing:-.04em;text-shadow:0 6px 24px rgba(0,0,0,.35)}
 .nxmg-art .nxmg-play{position:absolute;inset:auto 12px 12px auto;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(0,0,0,.55);backdrop-filter:blur(6px);opacity:0;transform:scale(.9);transition:all .18s ease}
@@ -121,7 +121,7 @@ function Player({ game, onClose }) {
       onPointerUp={() => press(k, true)} onPointerCancel={() => press(k, true)} onContextMenu={(e) => e.preventDefault()}>{label}</button>
   );
   return (
-    <div className="nxmg-player" ref={box} role="dialog" aria-label={game.title}>
+    <div className="nxmg-player nx-dark" ref={box} role="dialog" aria-label={game.title}>
       <div className="nxmg-bar">
         <span style={{ color: "var(--acc)", display: "flex" }}><Icon name="game" /></span>
         <b>{game.title}</b>
@@ -354,8 +354,7 @@ export function MiniGames() {
       <style>{CSS}</style>
       <div className="nxa-card">
         <div className="nxa-card-head" style={{ alignItems: "center" }}>
-          <div><h3 style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 20 }}><Icon name="game" /> Mini Games</h3>
-            <p className="nxa-sub" style={{ margin: 0 }}>Games made with our agent builder. They play right here, on any device; nothing to install.</p></div>
+          <p className="nxa-sub" style={{ margin: 0 }}>Quick games that play right here, on any device. Nothing to install.</p>
           {data?.games?.length > 6 && <input className="nxa-input sm" style={{ maxWidth: 240 }} placeholder="Search games" value={q} onChange={(e) => setQ(e.target.value)} />}
         </div>
         {error && <Note kind="bad">{error}</Note>}
