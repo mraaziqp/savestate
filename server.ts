@@ -34,6 +34,7 @@ import { createAdminPeople } from "./server/adminpeople.ts";
 import { createGameMode } from "./server/game-mode.ts";
 import { createCloudPlan } from "./server/cloud-plan.ts";
 import { createPayfast } from "./server/payfast.ts";
+import { createBilling } from "./server/billing.ts";
 import { createDrives } from "./server/drives.ts";
 import { createVideoPrep } from "./server/videoprep.ts";
 import { registerSaveFiles } from "./server/savefiles.ts";
@@ -6944,8 +6945,11 @@ async function startServer() {
   });
   cloudPlan.register(app);
 
-  // Card / EFT payments for tiers (server/payfast.ts).
-  createPayfast({
+  // Card / EFT payments for tiers (server/payfast.ts), and the plan rules
+  // around them: cancel, change plan, failed renewals, pilot capacity (server/billing.ts).
+  let billing: ReturnType<typeof createBilling> | null = null;
+  const payfast = createPayfast({
+    hooks: () => billing,
     saleBlock: (tier) => cloudPlan.saleBlock(tier),
     query: dbRows, dbUp: () => !!pool && dbConnected,
     callerOf: (req) => access.callerOf(req),
@@ -6953,7 +6957,37 @@ async function startServer() {
     publicUrl: () => (process.env.NEXUS_PUBLIC_URL ?? process.env.PUBLIC_BASE_URL ?? "https://savestate.co.za").trim().replace(/\/$/, ""),
     invalidateUser: (id) => access.invalidate(id),
     log: (level, msg) => log(level, msg, "payments"),
-  }).register(app);
+  });
+  payfast.register(app);
+  billing = createBilling({
+    persistDir: PERSIST_DIR, query: dbRows, dbUp: () => !!pool && dbConnected,
+    callerOf: (req) => access.callerOf(req),
+    tiers: () => tiers.all(), tierById: (id) => tiers.tierById(id), reloadTiers: () => tiers.load(),
+    cancelSubscription: (token) => payfast.cancelSubscription(token),
+    // The account's own My Cloud plus its household profiles'.
+    usedBytes: async (userId) => {
+      if (!myCloud) return 0;
+      const profiles = (await dbRows<{ id: string }>("SELECT id FROM household_profiles WHERE owner_id::text=$1", [userId]).catch(() => null)) ?? [];
+      const each = await Promise.all([`u-${userId}`, ...profiles.map((p) => `p-${p.id}`)].map((o) => myCloud!.usage(o).catch(() => 0)));
+      return each.reduce((a, b) => a + b, 0);
+    },
+    invalidateUser: (id) => access.invalidate(id),
+    sendEmail: async (to, subject, html) => {
+      const key = process.env.RESEND_API_KEY ?? "";
+      if (!key || !to) return false;
+      try {
+        const r = await fetch("https://api.resend.com/emails", {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+          body: JSON.stringify({ from: process.env.RESEND_FROM ?? "SaveState <noreply@savestate.co.za>", to: [to], subject, html }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        return r.ok;
+      } catch { return false; }
+    },
+    publicUrl: () => (process.env.NEXUS_PUBLIC_URL ?? process.env.PUBLIC_BASE_URL ?? "https://savestate.co.za").trim().replace(/\/$/, ""),
+    log: (level, msg) => log(level as any, msg, "payments"),
+  });
+  billing.register(app);
 
   // ── Activity tracking middleware — runs after auth, logs every authenticated API call ──
   // High-frequency polling endpoints are excluded to avoid log noise
@@ -30984,6 +31018,13 @@ Format as JSON:
   });
   myCloud = registerPhoneBackup(app, {
     allowance: (caller) => cloudPlan.allowance(caller),
+    // A plan's storage is shared by the account and its household profiles.
+    sharers: async (caller) => {
+      const uid = caller?.userId ? String(caller.userId) : "";
+      if (!uid) return [];
+      const profiles = (await dbRows<{ id: string }>("SELECT id FROM household_profiles WHERE owner_id::text=$1", [uid]).catch(() => null)) ?? [];
+      return [`u-${uid}`, ...profiles.map((p) => `p-${p.id}`)];
+    },
     roots: foldersFromEnv(process.env.NEXUS_PHONE_BACKUP_DIRS).length
       ? foldersFromEnv(process.env.NEXUS_PHONE_BACKUP_DIRS)
       : [process.env.NEXUS_PHONE_BACKUP_DIR?.trim() || path.join(os.homedir(), "nexus-phone-backup")],

@@ -120,6 +120,8 @@ export type PhoneBackupDeps = {
   log: (level: string, msg: string) => void;
   /** How much this caller may keep, and the biggest single file. Not given: no limit. */
   allowance?: (caller: any) => Promise<Allowance>;
+  /** Everyone sharing this caller's allowance (an account and its household profiles), as owner ids. */
+  sharers?: (caller: any) => Promise<string[]>;
   /** ffmpeg, for thumbnails (HEIC photos, videos); none means no thumbnails. */
   ffmpeg?: () => Promise<string | null>;
 };
@@ -212,6 +214,13 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
     const s = await saved(owner, fresh);
     return s.items.reduce((n, i) => n + i.size, 0) + (await binOf(owner)).reduce((n, b) => n + b.size, 0);
   }
+  /** What counts against this person's allowance: their own files and those of everyone sharing it. */
+  async function usedAgainst(w: Person): Promise<number> {
+    const ids = new Set([w.owner, ...((await deps.sharers?.(w.caller).catch(() => null)) ?? [])].map((o) => String(o).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80)).filter(Boolean));
+    let n = 0;
+    for (const o of ids) n += await usage(o).catch(() => 0);
+    return n;
+  }
   const allowanceOf = async (w: Person): Promise<Allowance> => (await deps.allowance?.(w.caller)) ?? { quotaBytes: Number.MAX_SAFE_INTEGER, maxFileBytes: Number.MAX_SAFE_INTEGER };
   // One change at a time per person: two uploads started together can't both
   // take the last of an allowance, and two renames can't cross.
@@ -262,7 +271,7 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
     const places = await measureAll(roots);
     const best = Math.max(0, places.reduce((n, p) => Math.max(n, (p.free ?? 0) - RESERVE), 0));
     const a = await allowanceOf(w);
-    const used = await usage(w.owner);
+    const used = await usedAgainst(w);
     if (req.query.summary === "1") return res.json({ count: s.items.length, usedBytes: used, quotaBytes: a.quotaBytes, recent: s.items.slice().sort((x, y) => y.mtime - x.mtime).slice(0, 6).map(({ root: _r, ...i }) => i), thumbs: !!(await deps.ffmpeg?.().catch(() => null)) });
     res.json({
       owner: w.label, count: s.items.length, bytes: s.items.reduce((n, i) => n + i.size, 0),
@@ -309,7 +318,7 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
     const a = await allowanceOf(w);
     const gb = (n: number) => `${(n / 1024 ** 3).toFixed(n < 10 * 1024 ** 3 ? 1 : 0)} GB`;
     if (size > a.maxFileBytes) return res.status(413).json({ error: `This file is ${gb(size)}. The biggest file your plan takes is ${gb(a.maxFileBytes)}.`, tooBig: true });
-    const used = (await usage(w.owner)) + (await incomingBytes(w.owner, id));
+    const used = (await usedAgainst(w)) + (await incomingBytes(w.owner, id));
     if (used + size > a.quotaBytes) return res.status(413).json({ error: a.quotaBytes > 0
       ? `Your storage is full (${gb(used)} of ${gb(a.quotaBytes)} used). Everything you've saved is still here. Delete something and empty Recently deleted, or see Plans for more space.`
       : "Your account doesn't include storage yet. See Plans.", quota: true });

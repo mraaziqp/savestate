@@ -479,12 +479,18 @@ export function createTiers(deps: TiersDeps) {
       if (b.games_access === null || typeof b.games_access === "boolean") set("games_access", b.games_access);
       if (typeof b.can_upload_media === "boolean") set("can_upload_media", b.can_upload_media);
       if (!sets.length) return res.status(400).json({ error: "Nothing to change." });
+      const was = (await deps.query<any>("SELECT user_tier, tier_expires_at FROM users WHERE id::text=$1", [req.params.id]))?.[0];
       const r = await deps.query(
         `UPDATE users SET ${sets.join(", ")} WHERE id::text=$1
          RETURNING id, username, display_name, email, role, user_tier, tier_expires_at, media_access, games_access, can_upload_media, created_at, last_seen`, vals);
       if (!r) return res.status(500).json({ error: "Could not save." });
       if (!r.length) return res.status(404).json({ error: "No such user." });
       deps.invalidateUser(req.params.id);
+      // Plan changes by hand are written down with the billing history (plan_changes, server/billing.ts).
+      if (was && (b.tier !== undefined || b.expiresAt !== undefined)) {
+        await deps.query("INSERT INTO plan_changes (user_id, actor, kind, from_tier, to_tier, from_expires, to_expires, reason) VALUES ($1,$2,'admin',$3,$4,$5,$6,$7)",
+          [String(r[0].id), String(admin.username ?? "admin").slice(0, 80), was.user_tier ?? null, r[0].user_tier ?? null, was.tier_expires_at ?? null, r[0].tier_expires_at ?? null, String(b.reason ?? "changed by the owner").slice(0, 300)]).catch(() => null);
+      }
       deps.log("INFO", `${admin.username ?? "admin"} updated ${r[0].username}: ${sets.map((s) => s.split("=")[0]).join(", ")}`);
       receipt({ kind: "plan", userId: String(r[0].id), actor: admin.username, title: `${r[0].username}: ${sets.map((s) => s.split("=")[0].replace(/_/g, " ")).join(", ")} changed`, detail: `Plan ${r[0].user_tier ?? "default"}${r[0].tier_expires_at ? ` until ${new Date(r[0].tier_expires_at).toLocaleDateString()}` : ""} · library ${r[0].media_access ? "on" : "off"} · uploads ${r[0].can_upload_media ? "on" : "off"}` });
       res.json({ ok: true, user: r[0] });

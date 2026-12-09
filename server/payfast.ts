@@ -22,6 +22,7 @@ import type express from "express";
 import crypto from "node:crypto";
 import type { Caller } from "./access.ts";
 import { receipt } from "./receipts.ts";
+import { creditMs } from "./billing.ts";
 
 export type PayfastTier = { id: string; name: string; priceCents: number; currency: string; period: "free" | "month" | "year" | "once" };
 
@@ -35,6 +36,14 @@ export type PayfastDeps = {
   publicUrl: () => string;
   invalidateUser: (userId: string) => void;
   log: (level: string, msg: string) => void;
+  /** billing.ts, once it exists (it needs cancelSubscription from here). */
+  hooks?: () => PayfastHooks | null;
+};
+export type PayfastHooks = {
+  storageBlock: (userId: string, tier: any) => Promise<string | null>;
+  audit: (e: { userId: string; actor: string; kind: string; fromTier?: string | null; toTier?: string | null; fromExpires?: Date | string | null; toExpires?: Date | string | null; reason?: string }) => Promise<void>;
+  renewalFailed: (userId: string, why: string) => Promise<void>;
+  stopRenewals: (userId: string, keep?: string) => Promise<unknown>;
 };
 
 const SCHEMA = `
@@ -60,6 +69,7 @@ const SCHEMA = `
     amount_cents INTEGER,
     received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  ALTER TABLE payments ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
 `;
 
 // PHP urlencode(), which is what PayFast signs with: spaces become "+",
@@ -77,7 +87,10 @@ export function createPayfast(deps: PayfastDeps) {
   const merchantKey = () => (process.env.PAYFAST_MERCHANT_KEY ?? "").trim();
   const passphrase = () => (process.env.PAYFAST_PASSPHRASE ?? "").trim();
   const sandbox = () => process.env.PAYFAST_SANDBOX === "1";
-  const host = () => (sandbox() ? "https://sandbox.payfast.co.za" : "https://www.payfast.co.za");
+  // NEXUS_PAYFAST_TEST_URL: a stand-in PayFast for the test suite (scripts/test-billing.mjs). Never set it on a real host.
+  const testUrl = () => (process.env.NEXUS_PAYFAST_TEST_URL ?? "").trim().replace(/\/$/, "");
+  const host = () => testUrl() || (sandbox() ? "https://sandbox.payfast.co.za" : "https://www.payfast.co.za");
+  const apiHost = () => testUrl() || "https://api.payfast.co.za";
   const enabled = () => !!merchantId() && !!merchantKey();
   const canRecur = () => enabled() && !!passphrase();
 
@@ -94,19 +107,49 @@ export function createPayfast(deps: PayfastDeps) {
     const tier = deps.tierById(payment.tier_id);
     if (!tier) { deps.log("ERROR", `PayFast: paid for tier "${payment.tier_id}", which no longer exists (payment ${payment.id})`); return; }
     const step = tier.period === "year" ? "1 year" : tier.period === "month" ? "1 month" : null;
+    const before = (await deps.query<{ user_tier: string | null; tier_expires_at: Date | null }>("SELECT user_tier, tier_expires_at FROM users WHERE id=$1", [payment.user_id]))?.[0];
+    // Moving up from another paid plan: what was left of it becomes extra time on this one.
+    const old = before?.user_tier && before.user_tier !== tier.id ? deps.tierById(before.user_tier) : undefined;
+    const left = old && before?.tier_expires_at ? new Date(before.tier_expires_at).getTime() - Date.now() : 0;
+    const credit = step ? creditMs(old, tier, left) : 0;
     // A subscription's next charge lands on the same date; two days' grace
     // keeps the plan from lapsing while PayFast processes it.
     const grace = recurring ? " + interval '2 days'" : "";
+    let r: Array<{ tier_expires_at: Date | null }> | null;
     if (!step) {
-      await deps.query("UPDATE users SET user_tier=$1, tier_expires_at=NULL WHERE id=$2", [tier.id, payment.user_id]);
+      r = await deps.query("UPDATE users SET user_tier=$1, tier_expires_at=NULL, payment_issue_at=NULL, next_tier=NULL WHERE id=$2 RETURNING tier_expires_at", [tier.id, payment.user_id]);
     } else {
-      await deps.query(
-        `UPDATE users SET user_tier=$1, tier_expires_at =
-           (CASE WHEN user_tier=$1 AND tier_expires_at > NOW() THEN tier_expires_at ELSE NOW() END) + interval '${step}'${grace}
-         WHERE id=$2`, [tier.id, payment.user_id]);
+      r = await deps.query(
+        `UPDATE users SET user_tier=$1, payment_issue_at=NULL, next_tier=CASE WHEN next_tier=$1 THEN NULL ELSE next_tier END, tier_expires_at =
+           (CASE WHEN user_tier=$1 AND tier_expires_at > NOW() THEN tier_expires_at ELSE NOW() END) + interval '${step}'${grace} + make_interval(secs => $3::double precision)
+         WHERE id=$2 RETURNING tier_expires_at`, [tier.id, payment.user_id, credit / 1000]);
     }
     await deps.query("UPDATE plan_upgrade_requests SET status='approved', resolved_at=NOW(), resolved_by='payfast' WHERE user_id=$1 AND status='pending'", [payment.user_id]).catch(() => null);
     deps.invalidateUser(String(payment.user_id));
+    const h = deps.hooks?.();
+    await h?.audit({ userId: String(payment.user_id), actor: "payfast", kind: before?.user_tier === tier.id ? "renewal" : "purchase", fromTier: before?.user_tier ?? null, toTier: tier.id,
+      fromExpires: before?.tier_expires_at ?? null, toExpires: r?.[0]?.tier_expires_at ?? null, reason: credit > 0 ? `${Math.round(credit / 86_400_000)} days credited from ${old?.name}` : `payment ${payment.id}` });
+    // Only one plan is paid for at a time: the old plan's payments stop.
+    if (old && old.id !== tier.id) await h?.stopRenewals(String(payment.user_id), payment.subscription_token ?? undefined);
+  }
+
+  /** Stop a PayFast subscription (PayFast's API, signed with the passphrase). */
+  async function cancelSubscription(token: string): Promise<{ ok: boolean; message: string }> {
+    if (!enabled() || !passphrase()) return { ok: false, message: "PayFast isn't set up for subscriptions on this host." };
+    if (!/^[\w-]{8,64}$/.test(token)) return { ok: false, message: "Not a PayFast subscription." };
+    const head: Record<string, string> = { "merchant-id": merchantId(), version: "v1", timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00") };
+    // PayFast's API signs every variable, passphrase included, sorted by name.
+    const all = { ...head, passphrase: passphrase() };
+    const signature = crypto.createHash("md5").update(Object.keys(all).sort().map((k) => `${k}=${pfEncode((all as any)[k])}`).join("&")).digest("hex");
+    try {
+      const r = await fetch(`${apiHost()}/subscriptions/${token}/cancel${sandbox() ? "?testing=true" : ""}`, {
+        method: "PUT", headers: { ...head, signature, "Content-Type": "application/json" }, signal: AbortSignal.timeout(20_000) });
+      const d: any = await r.json().catch(() => null);
+      const ok = r.ok && (d?.code === 200 || d?.status === "success");
+      // Already cancelled counts as done.
+      if (!ok && /cancel/i.test(JSON.stringify(d?.data ?? d ?? ""))) return { ok: true, message: "already cancelled" };
+      return { ok, message: ok ? "cancelled" : `PayFast answered ${r.status}${d?.data?.message ? `: ${d.data.message}` : ""}` };
+    } catch (e: any) { return { ok: false, message: `Could not reach PayFast: ${e?.message ?? e}` }; }
   }
 
   function register(app: express.Express) {
@@ -123,6 +166,8 @@ export function createPayfast(deps: PayfastDeps) {
       if (!tier) return res.status(404).json({ error: "That plan no longer exists." });
       const blocked = deps.saleBlock?.(tier);
       if (blocked) return res.status(409).json({ error: blocked });
+      const room = await deps.hooks?.()?.storageBlock(caller.userId, tier);
+      if (room) return res.status(409).json({ error: room });
       if (tier.priceCents <= 0) return res.status(400).json({ error: "That plan is free." });
       if (tier.currency !== "ZAR") return res.status(400).json({ error: "PayFast only takes payments in rand (ZAR). Ask the host to price this plan in ZAR." });
       if (tier.priceCents < 500) return res.status(400).json({ error: "PayFast's smallest payment is R5.00." });
@@ -280,18 +325,25 @@ export function createPayfast(deps: PayfastDeps) {
       if (fresh && !fresh.length && status === "COMPLETE") return deps.log("INFO", `${tag}: already applied`);
     }
 
-    const newStatus = status === "COMPLETE" ? "paid" : status === "CANCELLED" ? "cancelled" : status === "FAILED" ? "failed" : status.toLowerCase() || "unknown";
+    // A subscription that has been paid stays "paid": a later failed charge or a
+    // cancellation is recorded beside it (payment_events, cancelled_at), so the
+    // subscription can still be found and stopped.
+    const live = payment.recurring && payment.status === "paid";
+    const newStatus = status === "COMPLETE" || live ? "paid" : status === "CANCELLED" ? "cancelled" : status === "FAILED" ? "failed" : status.toLowerCase() || "unknown";
     await deps.query(
       "UPDATE payments SET status=$2, provider_payment_id=COALESCE(provider_payment_id,$3), subscription_token=COALESCE($4, subscription_token), detail=$5, updated_at=NOW() WHERE id=$1",
       [id, newStatus, pfId || null, data.token ? String(data.token) : null, JSON.stringify(data)]);
     if (status === "COMPLETE") {
-      await grant(payment, !!payment.recurring);
+      // The row was read before this notice's token was saved: grant() keeps that subscription.
+      await grant({ ...payment, subscription_token: data.token ? String(data.token) : payment.subscription_token }, !!payment.recurring);
       deps.log("INFO", `${tag}: R${money(gross)} received, ${payment.tier_id} switched on`);
       receipt({ kind: "payment", userId: String(payment.user_id ?? ""), title: `Payment received: R${money(gross)} for ${payment.tier_id}`, detail: `PayFast payment ${pfId || id}${payment.recurring ? " (subscription)" : ""}; plan switched on`, amountCents: gross, currency: "ZAR", data: { payment: id, provider: pfId } });
     } else {
+      if (status === "CANCELLED") await deps.query("UPDATE payments SET cancelled_at=COALESCE(cancelled_at, NOW()) WHERE id=$1", [id]);
+      if (status === "FAILED" && payment.recurring) await deps.hooks?.()?.renewalFailed(String(payment.user_id), "PayFast reported a failed charge");
       deps.log("INFO", `${tag}: recorded (the plan runs until its current end date)`);
     }
   }
 
-  return { register, enabled, canRecur, ensureSchema, sign, paramString };
+  return { register, enabled, canRecur, ensureSchema, sign, paramString, cancelSubscription };
 }

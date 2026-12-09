@@ -10,6 +10,7 @@
 // shared with people the host trusts, not sold.
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useStyles, api, Icon, Note, money, PERIOD, when, goTab } from "./lib.jsx";
+import { MyPlanCard, BillingAdmin, planChange } from "./Billing.jsx";
 
 const CATEGORIES = ["Media", "Games", "Cloud", "Extras"];
 const priceOf = (t) => (t.priceCents > 0 ? money(t.priceCents, t.currency) : "Free");
@@ -38,7 +39,7 @@ function TierCard({ tier, features, current, pending, onChoose, busy, payable, r
       </div>
       <div className="nxa-price">{priceOf(tier)}{tier.priceCents > 0 && <small>{PERIOD[tier.period] ?? ""}</small>}</div>
       <ul className="nxa-list nxa-grow">
-        {tier.storageLimitGb > 0 && <li><Icon name="cloud" /><span>{tier.storageLimitGb} GB in My Cloud</span></li>}
+        {tier.storageLimitGb > 0 && <li><Icon name="cloud" /><span>{tier.storageLimitGb % 1024 === 0 ? `${tier.storageLimitGb / 1024} TB` : `${tier.storageLimitGb} GB`} in My Cloud</span></li>}
         {includes.map((f) => <li key={f.key}><Icon name="check" /><span>{f.label}</span></li>)}
         {tier.perks.map((p) => <li key={p}><Icon name="star" /><span>{p}</span></li>)}
         {!includes.length && !tier.perks.length && <li><Icon name="check" /><span>Everything in the free features list below</span></li>}
@@ -48,7 +49,7 @@ function TierCard({ tier, features, current, pending, onChoose, busy, payable, r
         : <button className="nxa-btn primary" disabled={busy} onClick={() => onChoose(tier)}>{busy ? <Icon name="spinner" /> : null}{tier.priceCents > 0 ? `Get ${tier.name}` : `Switch to ${tier.name}`}</button>}
       {!current && payable && (
         <p className="nxa-faint" style={{ fontSize: 11.5, textAlign: "center" }}>
-          Secure payment by PayFast: card, Instant EFT and more.{tier.period === "once" ? " Pay once, keep it." : recurring ? ` Renews every ${tier.period === "year" ? "year" : "month"}; cancel any time from PayFast.` : ` Covers one ${tier.period === "year" ? "year" : "month"}.`}
+          Secure payment by PayFast: card, Instant EFT and more.{tier.period === "once" ? " Pay once, keep it." : recurring ? ` Renews every ${tier.period === "year" ? "year" : "month"}; cancel any time on this page.` : ` Covers one ${tier.period === "year" ? "year" : "month"}.`}
         </p>
       )}
     </div>
@@ -90,6 +91,7 @@ function MemberPlans({ plans, me, reloadMe, payments }) {
   const [error, setError] = useState("");
   const [returned] = useState(paymentReturn);
   const [waiting, setWaiting] = useState(returned === "done");
+  const [billingKey, setBillingKey] = useState(0);
   const free = plans.features.filter((f) => !f.gated);
   const startTier = React.useRef(me?.tier?.id ?? null);
   const startExpiry = React.useRef(me?.expiresAt ?? null);
@@ -111,6 +113,8 @@ function MemberPlans({ plans, me, reloadMe, payments }) {
   async function choose(tier) {
     setBusy(true); setError(""); setResult(null);
     try {
+      // Moving between plans: down waits for the paid period to end; up is credited.
+      if (me && !me.isAdmin && !(await planChange(tier))) { setBusy(false); reloadMe(); setBillingKey((k) => k + 1); return; }
       if (payable(tier)) {
         const r = await api("/api/payments/payfast/checkout", { method: "POST", body: { tierId: tier.id } });
         submitToPayfast(r.url, r.fields);
@@ -145,6 +149,8 @@ function MemberPlans({ plans, me, reloadMe, payments }) {
           )}
         </div>
       )}
+
+      {me && !me.isAdmin && <MyPlanCard reloadKey={billingKey} onChanged={reloadMe} />}
 
       {returned === "done" && (waiting
         ? <Note kind="ok"><Icon name="spinner" /> Payment received by PayFast. Your plan switches on as soon as PayFast confirms it, usually within a minute.</Note>
@@ -766,7 +772,7 @@ export function PlansPage() {
   if ((plans.loading && !plans.data) || (me.loading && !me.data)) return <div className="nxa nxa-page"><p className="nxa-dim"><Icon name="spinner" /> Loading plans…</p></div>;
   if (!plans.data) return <div className="nxa nxa-page"><Note kind="bad">{plans.error ?? "Could not load the plans."} <button className="nxa-link" onClick={plans.reload}>Try again</button></Note></div>;
 
-  const tabs = [["setup", "Setup checklist", "check"], ["plans", "Plans", "star"], ["tiers", "Tiers", "edit"], ["features", "Paid features", "lock"], ["members", "Members", "users"], ["requests", "Payments & requests", "mail"], ["keys", "Service keys", "key"], ["host", "Host PC", "chip"]];
+  const tabs = [["setup", "Setup checklist", "check"], ["plans", "Plans", "star"], ["tiers", "Tiers", "edit"], ["features", "Paid features", "lock"], ["members", "Members", "users"], ["billing", "Billing", "bolt"], ["requests", "Payments & requests", "mail"], ["keys", "Service keys", "key"], ["host", "Host PC", "chip"]];
   return (
     <div className="nxa nxa-page">
       {isAdmin && (
@@ -790,6 +796,7 @@ export function PlansPage() {
         : view === "features" ? <FeaturesAdmin data={admin.data} reload={reloadAll} />
         : view === "members" ? <MembersAdmin data={admin.data} reload={admin.reload} />
         : view === "requests" ? <RequestsAdmin data={admin.data} resets={resets.data ?? []} reload={admin.reload} reloadResets={resets.reload} />
+        : view === "billing" ? <BillingAdmin />
         : view === "keys" ? <KeysAdmin />
         : <HostAdmin />}
     </div>

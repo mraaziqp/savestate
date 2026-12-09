@@ -209,6 +209,7 @@ const RULES: Rule[] = [
   // the older per-device routes (also used by PC upload staging) are for signed-in accounts too.
   ["*", "/api/phone/", "member"],
   // Theme Studio: each caller reads and writes only their own row (server/appearance.ts).
+  ["*", "/api/billing/", "member"],
   ["*", "/api/appearance", "member"],
   ["*", "/api/integrations/steam/", "member"],
 ];
