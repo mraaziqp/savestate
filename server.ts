@@ -123,6 +123,17 @@ const REQUIRED_BIOS: Record<string, { anyOf: string[]; required: boolean; label:
   segacd: { anyOf: ["bios_cd_u.bin", "bios_cd_e.bin", "bios_cd_j.bin"],              required: true,  label: "Sega CD" },
   gba:    { anyOf: ["gba_bios.bin"],                                                 required: false, label: "Game Boy Advance" },
 };
+/**
+ * System files a member's browser or phone may be sent for play
+ * (/api/emulator/bios/serve). Everything else in the BIOS folder, keys and
+ * firmware above all, goes to the owner only.
+ */
+const MEMBER_BIOS = new Set([
+  ...Object.values(REQUIRED_BIOS).flatMap((b) => b.anyOf),
+  "scph5501.bin", "scph5500.bin", "scph5502.bin", "scph1001.bin", "bios9.bin", "firmware.bin",
+  "bios_cd_u.bin", "bios_cd_e.bin", "bios_cd_j.bin", "dc_boot.bin", "dc_flash.bin",
+  "neogeo.zip", "syscard3.pce", "lynxboot.img",
+].map((n) => n.toLowerCase()));
 
 // Database TLS: the certificate is checked (it used to be accepted blindly,
 // which let anyone on the path read or change the traffic). The URL's
@@ -737,7 +748,7 @@ const PATH_PLATFORM: Array<[RegExp, string]> = [
   // "sega" prefix left I:/ROMS/GENESIS (1000+ games) detected as "unknown".
   [/sega[\s_\-]*(genesis|mega[\s_\-]*drive)|\bmega[\s_\-]*drive\b|\bmegadrive\b|\bgenesis\b/i, "genesis"],
   [/game[\s_\-]*gear/i,                    "gamegear"],
-  [/master[\s_\-]*system/i,               "mastersystem"],
+  [/master[\s_\-]*(digital[\s_\-]*)?system/i, "mastersystem"],
   // NEC
   [/turbografx|turbo[\s_\-]*grafx|pc[\s_\-]*engine|\bpce\b/i, "pce"],
   // SNK
@@ -1051,8 +1062,12 @@ function detectPlatform(filename: string, relativePath?: string): string {
   }
 
   // 2. Fall back to filename/path tokens only when directory path was inconclusive.
+  // "Arcade" in a game's own name ("Arcade Smash Hits", a Master System
+  // game) says nothing about the console: real arcade sets are named by
+  // their short set name and sit in an arcade folder.
   const filenameOnly = path.basename(normalizedPath || filename);
   for (const [re, key] of PATH_PLATFORM) {
+    if (key === "mame") continue;
     if (re.test(filenameOnly)) return key;
   }
 
@@ -1207,8 +1222,20 @@ function inferPlatformFromRecord(storedPlatform?: string, relativePath?: string,
   const pathInferred = (() => {
     const searchIn = rel.replace(/\\/g, "/");
     if (!searchIn) return "unknown";
+    // Folders first, as in detectPlatform(): a file name's tags mislead —
+    // "SNES/Super Mario All-Stars (USA) (Wii).zip" came out as Wii,
+    // "(Switch Online)" as Switch, a Game Gear translation credited to
+    // "Aeon Genesis" as Mega Drive, and MAME's saturn.zip system set as Saturn.
+    const dirOnly = path.posix.dirname(searchIn);
+    if (dirOnly && dirOnly !== ".") {
+      for (const [re, key] of PATH_PLATFORM) {
+        if (re.test(dirOnly)) return canonicalPlatformKey(key);
+      }
+    }
+    const fileOnly = path.posix.basename(searchIn);
     for (const [re, key] of PATH_PLATFORM) {
-      if (re.test(searchIn)) return canonicalPlatformKey(key);
+      if (key === "mame") continue; // see detectPlatform()
+      if (re.test(fileOnly)) return canonicalPlatformKey(key);
     }
     return "unknown";
   })();
@@ -3107,7 +3134,11 @@ function displayGameTitle(title: unknown, relativePath: unknown): string {
   const rel = String(relativePath ?? "").replace(/\\/g, "/");
   const ps3 = /(?:^|\/)([^/]+)\/PS3_GAME\/USRDIR\/EBOOT\.BIN$/i.exec(rel);
   if (ps3 && /^eboot$/i.test(String(title ?? "").trim())) return ps3[1];
-  const t = String(title ?? "").replace(/\s+[0-9A-F]{16}(?:\s+\d+)*\s*$/i, "").trim();
+  const t = String(title ?? "").replace(/\s+[0-9A-F]{16}(?:\s+\d+)*\s*$/i, "")
+    // GoodTools dump tags left over once brackets were stripped: "Dr Mario 64 U !"
+    // was "Dr. Mario 64 (U) [!]". Region letters and "!" at the very end only.
+    .replace(/(?:\s+(?:U|E|J|UE|JU|JUE|W|!))+\s*$/, "")
+    .trim();
   return t || String(title ?? "");
 }
 
@@ -3124,6 +3155,13 @@ function isPlayableEntry(game: { platform?: string; relativePath?: string }): bo
   // Console BIOS files are system files, not games.
   if (BIOS_FILE.test(rel)) return false;
   if (String(game.platform ?? "").toLowerCase() === "switch" && /(^|\/)(updates?|dlc)\//.test(rel)) return false;
+  // Keys and system software are never games, and never handed out: a Switch
+  // "ProdKeys" zip and a firmware zip were listed (and downloadable) as games.
+  if (/(^|\/)[^/]*(prod[._ -]?keys|title[._ -]?keys|\.keys$)/.test(rel)) return false;
+  if (/(^|\/)[^/]*firmware[^/]*\.(zip|7z|rar)$/.test(rel)) return false;
+  // A PS3 game is its EBOOT.BIN (in PS3_GAME/USRDIR), an .iso or a .pkg;
+  // other loose .bin files ("cutscene.bin", "proto.bin") are not games.
+  if (String(game.platform ?? "").toLowerCase() === "ps3" && /\.bin$/.test(rel) && !/(^|\/)eboot\.bin$/.test(rel)) return false;
   // Arcade BIOS sets sit next to the games (FinalBurn Neo looks for them
   // there) but aren't games: "Neo Geo System" was offered as one.
   if (/(^|\/)(neogeo|neocdz|pgm|naomi|naomi2|awbios|hod2bios|f355bios|isgsm|skns|stvbios|cpzn1|cpzn2|decocass|qsound|ym2608|nmk004|airlbios|cchip|coh1000[a-z]?|konamigx|megaplay|segasp|taitofx1|tps|atarisy1|bubsys)\.(zip|7z)$/.test(rel)) return false;
@@ -20753,7 +20791,9 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
     pce: 'mednafen_pce',
     ws: 'mednafen_wswan',
     lynx: 'handy',
-    atari2600: 'stella',
+    atari2600: 'stella2014',
+    stella: 'stella2014',
+    mednafen_pce_fast: 'mednafen_pce',
     atari7800: 'prosystem',
     jaguar: 'virtualjaguar',
     arcade: 'fbneo',
@@ -20834,6 +20874,26 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
 
     const config = await getVaultConfig();
     const filename = path.basename(req.params.filename);
+    // The BIOS folder also holds the owner's Switch keys and firmware
+    // (prod.keys, title.keys, Firmware.*.zip, PS3UPDAT.PUP): any member with
+    // games access could fetch them by name. Members get only the system files
+    // browser and phone play use; everything else is the owner's alone.
+    {
+      const lc = filename.toLowerCase();
+      const ownerOnly = /keys/.test(lc) || /\.pup$/.test(lc) || /^firmware.*\.(zip|7z|rar)$/.test(lc) || !MEMBER_BIOS.has(lc);
+      if (ownerOnly) {
+        let owner = false;
+        try {
+          const p = jwt.verify(rawAuth, JWT_SECRET, { algorithms: ["HS256"] }) as any;
+          if (p?.nexus) owner = true;
+          else if (p?.userId && !p?.profileId && pool) {
+            const r = await pool.query("SELECT role FROM users WHERE id::text=$1", [String(p.userId)]);
+            owner = ["admin", "superadmin", "ultra_admin"].includes(String(r.rows[0]?.role ?? ""));
+          }
+        } catch { owner = false; }
+        if (!owner) return res.status(404).json({ error: "BIOS not found" });
+      }
+    }
 
     // Build candidate list: vault bios_path first, then RetroArch system dirs
     const coresDir = await getCoresDir().catch(() => null);
@@ -21595,6 +21655,10 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
     }
     if (!game) game = (mem.games.find((g) => g.id === id) as any) ?? null;
     if (!game) return res.status(404).json({ error: "Game not found" });
+    // Only things the library lists as games are handed out (never keys, firmware or BIOS).
+    if (!isPlayableEntry({ platform: inferPlatformFromRecord(game.platform, game.relative_path ?? game.relativePath, game.title, game.core_id ?? game.coreId), relativePath: game.relative_path ?? game.relativePath })) {
+      return res.status(404).json({ error: "Game not found" });
+    }
 
     const resolvedRom = await resolveRomPath(config.root_path, game, getExtraRoots(config));
     if (!resolvedRom.absolutePath) {
@@ -21946,6 +22010,10 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
     if (!game) game = (mem.games.find((g) => g.id === id) as any) ?? null;
     if (!game) return res.status(404).json({ error: "ROM not found" });
 
+    // Only things the library lists as games are handed out (never keys, firmware or BIOS).
+    if (!isPlayableEntry({ platform: inferPlatformFromRecord(game.platform, game.relative_path ?? game.relativePath, game.title, game.core_id ?? game.coreId), relativePath: game.relative_path ?? game.relativePath })) {
+      return res.status(404).json({ error: "ROM not found" });
+    }
     const resolved = await resolveRomPath(config.root_path, game, getExtraRoots(config));
     if (!resolved.absolutePath) return res.status(404).json({ error: "ROM file not found on disk" });
 

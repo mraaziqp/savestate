@@ -99,3 +99,18 @@ Tested: scripts/test-billing.mjs, 47 checks, against a local test host with a st
 Not tested: a real PayFast sandbox or live subscription cancel (the API call follows PayFast's documented signing, but only the stand-in has answered it); emails (no Resend key on the test host); the hourly sweep's timing (its functions are exercised by the test through the same code paths except the timer).
 
 New settings: `pilot-settings.json` in the data folder (written by the Billing tab). Test-only env: `NEXUS_PAYFAST_TEST_URL` (never set on a real host). Database: additive only (plan_changes, billing_notices; users.next_tier, payment_issue_at, storage_invited; payments.cancelled_at).
+
+## Games: launch and controls check (2026-12-09, branch only)
+
+Tested on the local test host with ten real games from the owner's library (scripts/game-tests). Desktop, keyboard and a virtual controller: Pac-Man (Atari 2600), Super Mario Land (GB), Pokemon Fire Red (GBA), Aladdin and Tetris (Mega Drive), Alex Kidd and Arcade Smash Hits (Master System), Dr Mario 64 (N64), 2020 Super Baseball (Neo Geo, with its BIOS), Super Turrican (SNES). Every one starts, shows a picture, opens the menu with Esc and with Select+Start, exits to the library from the controller, and the controller then moves around the library. Phone (390 px, touch): Super Mario Land and Dr Mario 64 start, the on-screen pad works, Exit returns to the library, no sideways scroll.
+
+Fixed:
+- Select+Start sometimes opened the menu and closed it again at once (the app's own controller navigation also runs during browser play and read the held Start as "close"). The menu now opens when the buttons are let go.
+- Atari 2600 and PC Engine never started in the browser: they asked the EmulatorJS CDN for cores it doesn't publish (stella, mednafen_pce_fast instead of stella2014, mednafen_pce).
+- Security: the owner's Switch prod.keys/title.keys could be fetched by any member through the BIOS route, and a ProdKeys zip and firmware zips were listed and downloadable as games. Members now get only the console BIOS files browser play needs; keys, firmware and anything else in the BIOS folder are owner-only; non-games can't be downloaded. **Live (r227) still has the old behaviour until this branch is deployed; treat those keys as exposed.**
+- Consoles read from folder names before file names ("(Wii)" and "(Switch Online)" SNES games, a Game Gear translation by "Aeon Genesis", Genesis zips stored as arcade, the "Sega Master Digital System" folder). Titles lose leftover dump tags ("Dr Mario 64 U !").
+- Gaming home said "Last played a while ago" for games never played.
+
+PC-app consoles (PS2, GameCube, PSP, Dreamcast, 3DS, PS3): not started in this pass (it would open emulators on the owner's desktop). The read-only launch check finds the game files; on the real PC the emulators, cores (citra, flycast, ppsspp, dolphin in C:\RetroArch-Win64\cores), RPCS3 and the PS2 BIOS (Documents\PCSX2\bios) are present. Switch still needs the owner's own keys and firmware in Ryujinx. Not tested: PS1, NDS, Sega CD, PC Engine and Atari 7800 in the browser (no test game copied), real phones, real controllers.
+
+Not fixed: members' film thumbnails still carry the host's full file path; a member's page makes one refused call to an owner-only reclassify endpoint (harmless).

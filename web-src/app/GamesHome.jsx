@@ -43,10 +43,12 @@ function Game({ g, play }) {
   return <button className="gh-game" onClick={() => play(g)} aria-label={`Play ${g.title}, ${sys(g.platform)}`}><span>{src && !bad ? <img src={src} alt="" loading="lazy" onError={() => setBad(true)} /> : <span style={{ padding: 10 }}>{g.title}</span>}</span><b>{g.title}</b><span className="nxa-dim" style={{ fontSize: 13 }}>{sys(g.platform)}</span></button>;
 }
 
-export function GamesHome({ games, loading, play, all, platform, kinds, recent, fresh, setUp, setUpState, setUpText, scan, scanning }) {
+export function GamesHome({ games, loading, play, all, platform, kinds, recent: played, fresh, setUp, setUpState, setUpText, scan, scanning }) {
   useStyles();
   const [bad, setBad] = useState("");
   const systems = useMemo(() => { const n = new Map(); for (const g of games) n.set(g.platform, (n.get(g.platform) ?? 0) + 1); return [...n].sort((a, b) => b[1] - a[1]); }, [games]);
+  // Never-played games come back with a 1970 date; they aren't recent.
+  const recent = useMemo(() => (played ?? []).filter((g) => new Date(g.lastPlayed).getFullYear() > 1970), [played]);
   const last = recent[0];
   const top = last ?? fresh.find((g) => g.boxArt) ?? fresh[0];
   const admin = document.documentElement.getAttribute("data-nx-admin") === "1";

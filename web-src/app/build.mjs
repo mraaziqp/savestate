@@ -1237,6 +1237,20 @@ for (const chunk of ["MediaHub-", "WatchParty-"]) {
   ep = patch(ep, "browser play cloud save only when saved", "nxState=",
     'window.EJS_loadStateURL=`${a}/api/emulator/savestates/${encodeURIComponent(r.id)}/cloud?token=${encodeURIComponent(t)}`;',
     'window.EJS_loadStateURL=void 0;const nxState=`${a}/api/emulator/savestates/${encodeURIComponent(r.id)}/cloud?token=${encodeURIComponent(t)}`;await nxOk(nxState)&&(window.EJS_loadStateURL=nxState);');
+  // A controller alone couldn't leave a game: only Guide (button 16) opened
+  // the player's menu, and on Windows an Xbox pad's Guide goes to the Game
+  // Bar, never the browser. Select + Start together opens it too, as Back +
+  // Start does in the engine player.
+  ep = patch(ep, "browser play menu on select and start", "d.buttons[8]?.pressed&&d.buttons[9]?.pressed",
+    "const u=!!d.buttons[16]?.pressed;",
+    "const u=!!d.buttons[16]?.pressed||!!(d.buttons[8]?.pressed&&d.buttons[9]?.pressed);");
+  // The menu opened while Select + Start (or Guide) was still held, and the
+  // shell's controller navigation, which also runs during browser play, then
+  // read that held Start as "close the menu": whether the menu stayed open
+  // came down to timing. Open it when the buttons are let go instead.
+  ep = patch(ep, "browser play menu on release", "/*nx-menu-release*/",
+    "if(!a&&u&&!s.get(d.index)){I();return}",
+    "/*nx-menu-release*/if(!a&&!u&&s.get(d.index)){s.set(d.index,!1);I();return}");
   if (ep !== before) writeFileSync(file, ep);
 }
 // Neo Geo and arcade sets were mapped to fbalpha2012, which the EmulatorJS
@@ -1248,6 +1262,12 @@ for (const chunk of ["MediaHub-", "WatchParty-"]) {
   tl = patch(tl, "arcade plays on fbneo", 'arcade:"fbneo",mame:"mame2003",neogeo:"fbneo"',
     'arcade:"fbalpha2012",mame:"mame2003",neogeo:"fbalpha2012","neo geo":"fbalpha2012"',
     'arcade:"fbneo",mame:"mame2003",neogeo:"fbneo","neo geo":"fbneo"');
+  // Atari 2600 and PC Engine asked for "stella" and "mednafen_pce_fast", which
+  // the EmulatorJS CDN doesn't publish (it has stella2014 and mednafen_pce),
+  // so both refused to start in the browser.
+  tl = patch(tl, "atari 2600 plays on stella2014", 'atari2600:"stella2014"',
+    'atari2600:"stella","atari 2600":"stella"', 'atari2600:"stella2014","atari 2600":"stella2014"');
+  tl = tl.replaceAll(':"mednafen_pce_fast"', ':"mednafen_pce"');
   if (tl !== before) writeFileSync(file, tl);
 }
 
