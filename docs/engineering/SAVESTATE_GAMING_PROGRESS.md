@@ -19,7 +19,7 @@ Compatibility Service, since the engine runtime itself already exists
 | 2026-12-10 | System registry: `web-src/app/systems.js` runtime per device with status and evidence; devices.js and the browser player read it | Tested (registry test, browser regression) |
 | 2026-12-10 | Compatibility Service: `GET /api/gaming/systems` (server/gaming.ts), member-only, readiness as yes/no | Tested on the test host (200 member, 401 anonymous) |
 | 2026-12-10 | `scripts/test-gaming-registry.mjs`: every copy of the console tables agrees; browser cores published; own builds behind "verified"; no keys to members | 298 checks pass |
-| 2026-12-10 | Launch check asks the registry: engine systems need the engine and core, not RetroArch | Type-checked; test-host run pending (see Next) |
+| 2026-12-10 | Launch check asks the registry: engine systems need the engine and core, not RetroArch | Tested on the test host (commit c118d51) |
 | 2026-12-10 | Licence notices for every core (THIRD_PARTY_CORES.md); non-commercial cores found | Documented; owner decision open |
 
 ## Files changed (2026-12-10)
@@ -40,8 +40,12 @@ scripts/test-gaming-registry.mjs (new), docs/engineering/*.
 | Real devices | No Android phone on adb, no iPhone, Linux laptop without SSH |
 | Linux engine | Spec phase 7.6, not started |
 
+| 2026-12-10 | Gaming > Systems page (Compatibility Centre), desktop and phone viewport | Tested; other four themes not checked |
+
 ## Next exact action
 
-1. Restart the test host with the new server and run the launch check for an engine system (expect "SaveState Engine: Ready", core detail) and for PS3 (outside program, unchanged).
-2. Compatibility Centre page in Gaming, reading `/api/gaming/systems`.
+1. Owner decision on the non-commercial cores (THIRD_PARTY_CORES.md); then, if B, build bsnes and a GPL Neo Geo core with engine/cores/build-core-windows.sh and run the regression.
+2. GPL source archives for each distributed core, linked from the app.
 3. Legal fixtures: check the 240p Test Suite port licences; else find permissively licensed homebrew per verified system.
+4. Save Manager view over /api/engine/states and /api/savefile (versions, restore, conflicts).
+5. Controller profiles: account-saved mappings shared by the browser player and the engine.
