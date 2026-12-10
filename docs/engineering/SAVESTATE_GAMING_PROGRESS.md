@@ -51,6 +51,6 @@ scripts/test-gaming-registry.mjs (new), docs/engineering/*.
 
 1. Next app release (owner approval) carries ENGINE_CORES to installed PCs. Cores and engine 0.6.6 are published (2026-12-10).
 2. Test the staged Android builds on a phone, then publish them and point the app (devices.js / registry Android entries) at them.
-3. Neo Geo / arcade on a GPL or BSD core (Geolith for .neo sets, or a MAME subtarget); 32X marked unsupported.
+3. Neo Geo / arcade on a GPL or BSD core (MAME Neo Geo subtarget; Geolith needs .neo sets the library doesn't have). Build on G: (C: has under 6 GB free). 32X stays on PicoDrive, free under option A (owner, 2026-12-10).
 4. GPL/AGPL source archives for each distributed core (clownmdemu is modified, so its patched source is required), linked from the app.
 5. Legal fixtures, Save Manager view, controller profiles (as before).

@@ -82,5 +82,7 @@ keys its game records on it). Still non-commercial: the browser's SNES, Mega
 Drive and Neo Geo cores (EmulatorJS builds; a GPL build needs EmulatorJS's
 Linux build environment), the Android SNES and Mega Drive cores (NDK builds
 not done yet), Neo Geo and arcade everywhere (MAME subtarget or Geolith not
-done), and 32X (no GPL core exists). `scripts/test-gaming-registry.mjs` lists
+done), and 32X (no GPL core exists). 32X stays on PicoDrive (owner,
+2026-12-10: "pick the most efficient option"): it remains playable, free on
+every plan under option A, rather than being switched off. `scripts/test-gaming-registry.mjs` lists
 each remaining use.
