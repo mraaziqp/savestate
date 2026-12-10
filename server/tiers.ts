@@ -106,6 +106,14 @@ export type Tier = {
   introStreams: number | null; introDays: number | null;
   checkoutUrl: string; perks: string[];
 };
+/**
+ * Features no plan may charge for. Gaming stays free (owner decision
+ * 2026-12-10): several emulator cores SaveState uses forbid use in a paid
+ * product (docs/engineering/THIRD_PARTY_CORES.md). A gate saved earlier for
+ * one of these is ignored.
+ */
+export const NEVER_GATED = new Set(FEATURES.filter((f) => f.category === "Games").map((f) => f.key));
+const FREE_REASON = "Free on every plan";
 type Gate = { gated: boolean; tiers: string[] };
 type State = { tiers: Tier[]; gates: Record<string, Gate> };
 
@@ -215,7 +223,7 @@ export function createTiers(deps: TiersDeps) {
       if (tiers && gates && tiers.length) {
         const next: State = { tiers: tiers.map(rowToTier), gates: {} };
         if (!next.tiers.some((t) => t.isDefault)) next.tiers[0].isDefault = true;
-        for (const g of gates) next.gates[g.feature_key] = { gated: !!g.gated, tiers: g.tier_ids ?? [] };
+        for (const g of gates) if (!NEVER_GATED.has(g.feature_key)) next.gates[g.feature_key] = { gated: !!g.gated, tiers: g.tier_ids ?? [] };
         state = next;
         loaded = true;
         writeFile(cacheFile, JSON.stringify(state)).catch(() => {});
@@ -227,7 +235,7 @@ export function createTiers(deps: TiersDeps) {
     if (!loaded) {
       try {
         const saved = JSON.parse(await readFile(cacheFile, "utf8")) as State;
-        if (Array.isArray(saved?.tiers) && saved.tiers.length) state = saved;
+        if (Array.isArray(saved?.tiers) && saved.tiers.length) { for (const k of NEVER_GATED) delete saved.gates?.[k]; state = saved; }
       } catch { /* first run */ }
     }
   }
@@ -268,6 +276,7 @@ export function createTiers(deps: TiersDeps) {
   const publicFeatures = () => FEATURES.map((f) => ({
     key: f.key, label: f.label, category: f.category, description: f.description, tabs: f.tabs,
     gated: !!state.gates[f.key]?.gated, tiers: state.gates[f.key]?.gated ? state.gates[f.key].tiers : [],
+    ...(NEVER_GATED.has(f.key) ? { locked: FREE_REASON } : {}),
   }));
 
   function register(app: express.Express) {
@@ -448,6 +457,7 @@ export function createTiers(deps: TiersDeps) {
       if (!f) return res.status(404).json({ error: "No such feature." });
       const tiers = (Array.isArray(req.body?.tiers) ? req.body.tiers : []).map(String).filter((id: string) => state.tiers.some((t) => t.id === id));
       const gated = !!req.body?.gated;
+      if (gated && NEVER_GATED.has(f.key)) return res.status(409).json({ error: "Games are free on every plan: several of the emulator cores may not be used in a paid product." });
       const r = await deps.query(
         `INSERT INTO plan_feature_gates (feature_key, gated, tier_ids) VALUES ($1,$2,$3)
          ON CONFLICT (feature_key) DO UPDATE SET gated=EXCLUDED.gated, tier_ids=EXCLUDED.tier_ids, updated_at=NOW() RETURNING feature_key`,

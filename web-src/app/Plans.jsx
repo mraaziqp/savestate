@@ -498,8 +498,9 @@ function FeaturesAdmin({ data, reload }) {
                   return (
                     <tr key={f.key} style={{ opacity: saving === f.key ? 0.6 : 1 }}>
                       <td><b>{f.label}</b><div className="nxa-faint" style={{ fontSize: 12 }}>{f.description}</div>
-                        {unreachable && <div className="nxa-hint warn" style={{ marginTop: 4 }}><Icon name="alert" size={13} /> No tier includes this, so only admins can use it.</div>}</td>
-                      <td className="c"><button className={`nxa-switch ${f.gated ? "on" : ""}`} role="switch" aria-checked={f.gated} aria-label={`${f.label} is paid`} onClick={() => save(f, { gated: !f.gated, tiers: f.tiers })} /></td>
+                        {unreachable && <div className="nxa-hint warn" style={{ marginTop: 4 }}><Icon name="alert" size={13} /> No tier includes this, so only admins can use it.</div>}
+                        {f.locked && <div className="nxa-faint" style={{ fontSize: 12, marginTop: 4 }}>{f.locked}: some emulator cores may not be used in a paid product.</div>}</td>
+                      <td className="c"><button className={`nxa-switch ${f.gated ? "on" : ""}`} role="switch" aria-checked={f.gated} aria-label={`${f.label} is paid`} disabled={!!f.locked} onClick={() => save(f, { gated: !f.gated, tiers: f.tiers })} /></td>
                       {data.tiers.map((t) => (
                         <td key={t.id} className="c">
                           <input type="checkbox" className="nxa-check" aria-label={`${t.name} includes ${f.label}`} disabled={!f.gated}
