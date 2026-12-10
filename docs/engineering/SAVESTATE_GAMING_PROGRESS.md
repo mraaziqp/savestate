@@ -21,6 +21,7 @@ Compatibility Service, since the engine runtime itself already exists
 | 2026-12-10 | `scripts/test-gaming-registry.mjs`: every copy of the console tables agrees; browser cores published; own builds behind "verified"; no keys to members | 298 checks pass |
 | 2026-12-10 | Launch check asks the registry: engine systems need the engine and core, not RetroArch | Tested on the test host (commit c118d51) |
 | 2026-12-10 | Licence notices for every core (THIRD_PARTY_CORES.md); non-commercial cores found | Documented; owner decision open |
+| 2026-12-10 | Gaming > Systems page (Compatibility Centre), desktop and phone viewport | Tested; other four themes not checked |
 
 ## Files changed (2026-12-10)
 
@@ -39,8 +40,6 @@ scripts/test-gaming-registry.mjs (new), docs/engineering/*.
 | iOS / macOS | No Mac or Apple developer account here |
 | Real devices | No Android phone on adb, no iPhone, Linux laptop without SSH |
 | Linux engine | Spec phase 7.6, not started |
-
-| 2026-12-10 | Gaming > Systems page (Compatibility Centre), desktop and phone viewport | Tested; other four themes not checked |
 
 ## Next exact action
 
