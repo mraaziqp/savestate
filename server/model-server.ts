@@ -91,11 +91,20 @@ export function createModelServer(deps: {
     if (reasons.size) return; // held again meanwhile: started when that lets go
     const exe = [path.join(process.env.LOCALAPPDATA ?? "", "Programs", "Ollama", "ollama.exe"), "C:\\Program Files\\Ollama\\ollama.exe"].find((p) => existsSync(p));
     if (!exe) return;
-    const child = spawn(exe, ["serve"], {
-      cwd: path.dirname(exe), detached: true, windowsHide: true, stdio: "ignore",
-      env: { ...(await cleanEnv()), OLLAMA_CONTEXT_LENGTH: process.env.OLLAMA_NUM_CTX || "16384", OLLAMA_FLASH_ATTENTION: "1", OLLAMA_KV_CACHE_TYPE: "q8_0", OLLAMA_MAX_LOADED_MODELS: "1" },
-    });
-    child.unref();
+    const env = { ...(await cleanEnv()), OLLAMA_CONTEXT_LENGTH: process.env.OLLAMA_NUM_CTX || "16384", OLLAMA_FLASH_ATTENTION: "1", OLLAMA_KV_CACHE_TYPE: "q8_0", OLLAMA_MAX_LOADED_MODELS: "1" };
+    if (process.platform === "win32") {
+      // With a hidden console, not detached: detached gives it no console at all, and then every helper Ollama
+      // starts (a GPU probe, llama-server for each model load) opened its own visible window over whatever was on
+      // screen, right after a game (2026-12-10). Start-Process -WindowStyle Hidden gives it a hidden console its
+      // helpers share; PowerShell exits at once and the server is not tied to this process. As the Agent Builder
+      // starts it (spawnHidden in its src/utils/Ollama.ts).
+      const quote = (text: string) => `'${text.replace(/'/g, "''")}'`;
+      spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+        `Start-Process -FilePath ${quote(exe)} -ArgumentList 'serve' -WindowStyle Hidden -WorkingDirectory ${quote(path.dirname(exe))}`],
+        { stdio: "ignore", windowsHide: true, env }).unref();
+    } else {
+      spawn(exe, ["serve"], { cwd: path.dirname(exe), detached: true, stdio: "ignore", env }).unref();
+    }
     for (let i = 0; i < 12; i++) { await new Promise((r) => setTimeout(r, 5000)); if (await ollamaUp()) return backUp(); }
     deps.log("WARN", "AI model server did not come back; it is started again next time a game ends");
   }
