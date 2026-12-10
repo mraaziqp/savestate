@@ -29,6 +29,7 @@ export const SECTIONS = {
     { id: "multiplayer", label: "Play together", need: "games" },
     { id: "pcgames", label: "PC & Steam", need: "games" },
     { id: "emulation", label: "Set up" },
+    { id: "systems", label: "Systems" },
     { id: "consoles", label: "Play offline", need: "games", more: true },
     { id: "remoteplay", label: "Play from the host PC", need: "games", more: true },
     { id: "controller", label: "Controllers", more: true },

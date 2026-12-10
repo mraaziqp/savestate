@@ -33,7 +33,7 @@ for (const g of list) {
   try {
     await b.ev(`location.href="/?tab=library"`); await wait(6000);
     r.tile = await b.press(g.title);
-    if (!r.tile) { r.viaAll = await b.press("All " + list.length + " games") || await b.press("All Games"); await wait(4500); r.tile = await b.press(g.title); }
+    if (!r.tile) { r.viaAll = await b.press("All " + (games.games ?? games).length.toLocaleString() + " games") || await b.press("All Games"); await wait(4500); r.tile = await b.press(g.title) || await b.ev(`(()=>{const e=[...document.querySelectorAll("button,[role=button]")].find(e=>e.getBoundingClientRect().width>0&&e.innerText.includes(${JSON.stringify(g.title)}));if(!e)return false;e.scrollIntoView({block:"center"});e.click();return true})()`); }
     await wait(2500);
     r.playButton = await b.press("Play in this browser");
     let started = false;

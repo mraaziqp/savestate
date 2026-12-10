@@ -153,6 +153,116 @@ export const SYSTEMS = [
     formats: ".iso, .xex, GOD folders", bios: { need: "none", how: "Xenia needs no system files." } },
 ];
 
+// ── Runtime registry ──────────────────────────────────────────────────────
+// The one place that says how each system runs on each kind of device. The
+// server (/api/gaming/systems), devices.js (where a game plays), the browser
+// player (which EmulatorJS core) and scripts/test-gaming-registry.mjs (which
+// checks every other copy agrees and every browser core is really published)
+// all read it. Architecture: docs/engineering/SAVESTATE_GAMING_ENGINE.md.
+//
+// Status, per device:
+//   verified      a real game was launched and played through the app, on `tested`
+//   supported     wired up and its core published; no recorded test in this build
+//   experimental  wired up, never tested end to end (no test game, or known gaps)
+//   partial       runs, but through an outside program or with a known limit
+//   planned       not built yet
+//   unsupported   not possible here (no core exists, or the hardware can't)
+//
+// browser.core is the EmulatorJS core name exactly as the CDN publishes it
+// (<core>-wasm.data); byPlatform covers stored platforms that share a system
+// entry but need another core. engine.core is the libretro core the SaveState
+// Engine loads on Windows (our own build where releases/cores/windows lists
+// it); engine.external names an outside program SaveState starts and
+// captures instead. android.core is our own phone build (releases/cores/android).
+export const REGISTRY_VERSION = 1;
+const V = (tested, note) => ({ status: "verified", tested, note });
+const S = (note) => ({ status: "supported", note });
+const X = (note) => ({ status: "experimental", note });
+const P = (note) => ({ status: "partial", note });
+const N = (note) => ({ status: "planned", note });
+const U = (note) => ({ status: "unsupported", note });
+const NO_BROWSER = U("Too demanding for a browser: plays in the Windows app.");
+
+const RUNTIME = {
+  nes: { browser: { core: "fceumm", ...S("Played in the browser in October 2026; not in the 2026-12-09 run.") },
+    windows: { core: "fceumm", ...V("2026-11-12") }, android: { core: "fceumm", ...X("Phone build published; untested on a phone.") } },
+  snes: { browser: { core: "snes9x", ...V("2026-12-09", "Super Turrican: keys, controller, menu, exit.") },
+    windows: { core: "snes9x", ...V("2026-11-12") }, android: { core: "snes9x", ...X() } },
+  n64: { browser: { core: "mupen64plus_next", ...V("2026-12-09", "Dr Mario 64, also on a phone-sized touch screen.") },
+    windows: { core: "mupen64plus_next", ...V("2026-11-16", "Mario Kart 64.") }, android: { core: "parallel_n64", ...X() } },
+  gb: { browser: { core: "gambatte", ...V("2026-12-09", "Super Mario Land, also on a phone-sized touch screen.") },
+    windows: { core: "gambatte", ...V("2026-11-12") }, android: { core: "gambatte", ...X() } },
+  gba: { browser: { core: "mgba", ...V("2026-12-09", "Pokemon Fire Red.") },
+    windows: { core: "mgba", ...V("2026-11-15", "Pokemon Fire Red.") }, android: { core: "mgba", ...X() } },
+  nds: { browser: { core: "desmume", ...X("Lower screen by mouse or touch; no test game (all DS entries are missing their files).") },
+    windows: { core: "melonds", ...X("libretro's build; no test game.") }, android: N("Waits for touch input in the phone engine.") },
+  "3ds": { browser: NO_BROWSER, windows: { core: "citra", ...X("Built; both 3DS games on the Drive are empty files.") },
+    android: P("Handed to the Azahar app if it is installed; no SaveState phone core.") },
+  gamecube: { browser: NO_BROWSER, windows: { core: "dolphin", ...V("2026-11-16", "Crazy Taxi. GPU-heavy: freezes when another program holds most of the video memory.") },
+    android: { core: "dolphin", ...X() } },
+  wii: { browser: NO_BROWSER, windows: { core: "dolphin", ...X("Same core as GameCube; no Wii game tested.") }, android: { core: "dolphin", ...X() } },
+  wiiu: { browser: NO_BROWSER, windows: { external: "cemu", ...X("No libretro core exists; Cemu is started and captured. No game tested.") }, android: U("No phone emulator.") },
+  switch: { browser: NO_BROWSER, windows: { external: "ryujinx", ...P("No libretro core exists; Ryujinx is started and captured. Needs the player's own keys and firmware.") },
+    android: U("No phone build SaveState can run.") },
+  ps1: { browser: { core: "pcsx_rearmed", ...X("Needs a PS1 BIOS; no PS1 game on the host to test.") },
+    windows: { core: "pcsx_rearmed", ...X("Built; no PS1 game to test.") }, android: { core: "pcsx_rearmed", ...X() } },
+  ps2: { browser: NO_BROWSER, windows: { core: "pcsx2", ...V("2026-11-16", "Memory cards start unformatted; games ask once.") },
+    android: U("The PS2 core runs only on x86 processors.") },
+  ps3: { browser: NO_BROWSER, windows: { external: "rpcs3", ...P("No libretro core exists; RPCS3 is started and captured into the app. Uncharted 1, October 2026.") },
+    android: U("No phone emulator.") },
+  psp: { browser: NO_BROWSER, windows: { core: "ppsspp", ...V("2026-11-16", "Daxter.") }, android: { core: "ppsspp", ...X() } },
+  genesis: { browser: { core: "genesis_plus_gx", ...V("2026-12-09", "Aladdin, Tetris.") },
+    windows: { core: "genesis_plus_gx", ...V("2026-11-12") }, android: { core: "genesis_plus_gx", ...X() } },
+  mastersystem: { browser: { core: "genesis_plus_gx", ...V("2026-12-09", "Alex Kidd, Arcade Smash Hits.") },
+    windows: { core: "genesis_plus_gx", ...V("2026-11-12") }, android: { core: "genesis_plus_gx", ...X() } },
+  segacd: { browser: { core: "genesis_plus_gx", ...X("Needs a Sega CD BIOS; no test game.") },
+    windows: { core: "genesis_plus_gx", ...X("No test game.") }, android: { core: "genesis_plus_gx", ...X() } },
+  saturn: { browser: { core: "yabause", ...U("Published, but too slow in a browser to be offered.") },
+    windows: { core: "yabause", ...X("libretro's build; no recent test.") }, android: P("Handed to Yaba Sanshiro if it is installed.") },
+  dreamcast: { browser: NO_BROWSER, windows: { core: "flycast", ...V("2026-11-12") },
+    android: { core: "flycast", ...V("2026-10-28", "Crazy Taxi at 60 fps on a Galaxy S23 FE.") } },
+  neogeo: { browser: { core: "fbneo", ...V("2026-12-09", "2020 Super Baseball with neogeo.zip.") },
+    windows: { core: "fbneo", ...V("2026-11-12", "Insert a coin with a tap, not a hold.") }, android: { core: "fbneo", ...X() } },
+  mame: { browser: { core: "mame2003", byPlatform: { arcade: "fbneo", fbneo: "fbneo", fba: "fbneo" }, ...X("Romsets must match MAME 2003.") },
+    windows: { core: "fbneo", ...X("Arcade sets other than Neo Geo untested.") }, android: { core: "mame2003_plus", ...X() } },
+  pce: { browser: { core: "mednafen_pce", ...X("Core name fixed 2026-12-09; no test game.") },
+    windows: { core: "mednafen_pce_fast", ...X("libretro's build; no recent test.") }, android: N() },
+  atari: { browser: { core: "stella2014", byPlatform: { atari7800: "prosystem", "atari 7800": "prosystem" }, ...V("2026-12-09", "Pac-Man (2600). 7800 untested.") },
+    windows: { core: "stella", ...V("2026-11-12", "2600.") }, android: { core: "stella2014", ...X("2600 only.") } },
+  lynx: { browser: { core: "handy", ...X("Needs lynxboot.img; no test game.") }, windows: { core: "handy", ...X() }, android: N() },
+  xbox: { browser: NO_BROWSER, windows: U("No core SaveState can run; xemu only by hand."), android: U() },
+  xbox360: { browser: NO_BROWSER, windows: U("No core SaveState can run; Xenia only by hand."), android: U() },
+};
+for (const s of SYSTEMS) {
+  const r = RUNTIME[s.id] ?? { browser: U(), windows: U(), android: U() };
+  const web = r.browser.core && ["verified", "supported", "experimental"].includes(r.browser.status);
+  // iPhone, iPad and Mac have no SaveState engine: they play what the browser plays.
+  const viaBrowser = web ? { status: r.browser.status === "verified" ? "supported" : r.browser.status, via: "browser", note: "Through the browser player; not tested on a real device." } : U("Needs the Windows or Android app.");
+  s.runtime = { ...r, ios: viaBrowser, mac: viaBrowser,
+    linux: web ? { ...viaBrowser, note: "Through the browser player. The Linux engine is planned (spec phase 7.6)." } : N("Linux engine not built yet (spec phase 7.6).") };
+}
+
+const BY_ID = new Map(SYSTEMS.map((s) => [s.id, s]));
+/** The registry entry for a canonical system id (see devices.js norm()). */
+export const systemById = (id) => BY_ID.get(id) ?? null;
+/** System ids that play inside the browser player. */
+export const browserSystems = () => SYSTEMS.filter((s) => s.runtime.browser.core && ["verified", "supported", "experimental"].includes(s.runtime.browser.status)).map((s) => s.id);
+/**
+ * The EmulatorJS core for a stored platform name, given the canonical id it
+ * normalises to; null when the system doesn't play in a browser, undefined
+ * when the registry has no entry for it (the player then keeps its own map).
+ */
+export function browserCoreFor(id, storedPlatform) {
+  const sys = BY_ID.get(id);
+  if (!sys) return undefined;
+  const b = sys.runtime.browser;
+  if (!b?.core || !["verified", "supported", "experimental"].includes(b.status)) return null;
+  const key = String(storedPlatform ?? "").toLowerCase().trim();
+  return b.byPlatform?.[key] ?? b.core;
+}
+/** Our own Android core per system id. */
+export const androidCores = () => Object.fromEntries(SYSTEMS.filter((s) => s.runtime.android.core).map((s) => [s.id, s.runtime.android.core]));
+
 export const PLAY = {
   browser: { label: "Plays in the browser", detail: "Nothing to install. Also runs in the desktop and Android apps." },
   retroarch: { label: "Needs the desktop or Android app", detail: "Runs in RetroArch, which the app sets up for you." },

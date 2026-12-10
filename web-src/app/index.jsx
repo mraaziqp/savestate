@@ -29,6 +29,7 @@ export { DownloaderSetup } from "./Downloader.jsx";
 export { MediaUploader } from "./MediaUpload.jsx";
 export { ActivityLog } from "./ActivityLog.jsx";
 export { MiniGames } from "./MiniGames.jsx";
+export { Systems } from "./Systems.jsx";
 export { Guides } from "./Guides.jsx";
 export { AddGames } from "./AddGames.jsx";
 export { GetStarted } from "./GetStarted.jsx";

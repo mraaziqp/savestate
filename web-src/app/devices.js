@@ -7,6 +7,8 @@
 //   pc       the Windows app's emulators (every console)
 //   phone    an emulator app on Android that SaveState hands the game to
 
+import { browserSystems, androidCores, browserCoreFor } from "./systems.js";
+
 // Platform names as games are stored (games.platform), with their aliases.
 const ALIAS = {
   psx: "ps1", playstation: "ps1", "playstation 2": "ps2", playstation2: "ps2",
@@ -20,8 +22,8 @@ const ALIAS = {
 };
 export const norm = (p) => { const k = String(p ?? "").toLowerCase().trim(); return ALIAS[k] ?? k; };
 
-// Plays in the browser on phones and computers alike.
-const BROWSER = new Set(["nes", "snes", "n64", "gb", "gba", "nds", "genesis", "mastersystem", "segacd", "neogeo", "mame", "pce", "atari", "lynx", "ps1"]);
+// Plays in the browser on phones and computers alike (the registry in systems.js).
+const BROWSER = new Set(browserSystems());
 
 // Android emulator apps, best first. `mode` is how the game is handed over
 // (NxAndroidPlugin.open). Links go to each emulator's own page or its Play
@@ -65,12 +67,9 @@ export const PHONE_FOLDER = { psp: "PSP", ps2: "PS2", gamecube: "GameCube", wii:
 // from /api/engine/android/cores), so a core still being built never sends
 // a game to a player that can't start it.
 export const NATIVE_CORES = {
-  gb: "gambatte", gbc: "gambatte", gba: "mgba", snes: "snes9x", nes: "fceumm", psp: "ppsspp",
-  genesis: "genesis_plus_gx", mastersystem: "genesis_plus_gx", segacd: "genesis_plus_gx", sg1000: "genesis_plus_gx",
-  "32x": "picodrive", sega32x: "picodrive",
-  ps1: "pcsx_rearmed", n64: "parallel_n64", neogeo: "fbneo", mame: "mame2003_plus", atari: "stella2014",
-  dreamcast: "flycast", gamecube: "dolphin", wii: "dolphin",
-  // DS (melonds) waits for touch-screen input in the phone engine: most DS games need the lower screen.
+  ...androidCores(),
+  // Stored platforms with no system entry of their own.
+  gbc: "gambatte", sg1000: "genesis_plus_gx", "32x": "picodrive", sega32x: "picodrive",
 };
 /** The core the app plays this console with, when the app's engine works on this phone. */
 export const nativeCore = (platform) => {
@@ -122,4 +121,7 @@ export function whereLabel(platform) {
 /** The Android apps for a console, on an Android phone only. */
 export const phoneHere = (platform) => (isAndroid() ? PHONE_APPS[norm(platform)] ?? null : null);
 
-if (typeof window !== "undefined") window.nxRuns = { norm, runsOn, playsHere, phoneHere, here, whereLabel, isPhone, inAndroidApp, nativeCore, PHONE_APPS, PHONE_FOLDER, NATIVE_CORES };
+/** The EmulatorJS core for a stored platform (the browser player asks here). */
+export const browserCore = (platform) => browserCoreFor(norm(platform), platform);
+
+if (typeof window !== "undefined") window.nxRuns = { browserCore, norm, runsOn, playsHere, phoneHere, here, whereLabel, isPhone, inAndroidApp, nativeCore, PHONE_APPS, PHONE_FOLDER, NATIVE_CORES };

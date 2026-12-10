@@ -35,6 +35,9 @@ import { createGameMode } from "./server/game-mode.ts";
 import { createCloudPlan } from "./server/cloud-plan.ts";
 import { createPayfast } from "./server/payfast.ts";
 import { createBilling } from "./server/billing.ts";
+import { createGaming } from "./server/gaming.ts";
+import { systemById } from "./web-src/app/systems.js";
+import { norm as normSystem } from "./web-src/app/devices.js";
 import { createDrives } from "./server/drives.ts";
 import { createVideoPrep } from "./server/videoprep.ts";
 import { registerSaveFiles } from "./server/savefiles.ts";
@@ -7027,6 +7030,19 @@ async function startServer() {
   });
   billing.register(app);
 
+  // Compatibility Service: the system registry plus this host's readiness.
+  createGaming({
+    biosDirs: async () => {
+      const config = await getVaultConfig();
+      const coresDir = await getCoresDir().catch(() => null);
+      const sys = coresDir ? path.join(path.dirname(coresDir), "system") : null;
+      return [config.bios_path, sys, sys && path.join(sys, "dc")].filter(Boolean) as string[];
+    },
+    neoGeoBios: () => neoGeoBiosStatus(),
+    ps2Bios: () => findPs2BiosForLaunch(null),
+    releasesDir: path.join(process.cwd(), "releases"),
+  }).register(app);
+
   // ── Activity tracking middleware — runs after auth, logs every authenticated API call ──
   // High-frequency polling endpoints are excluded to avoid log noise
   const SKIP_LOG_PREFIXES = [
@@ -9471,7 +9487,20 @@ async function startServer() {
     let emuPath: string | null = null;
     let coreOk = false;
     let coreDetail = '';
-    if (platform === 'ps3') {
+    // Systems the SaveState Engine plays (the registry in web-src/app/systems.js):
+    // the engine and its core are what matter, not RetroArch or a standalone
+    // emulator on this machine (the launcher runs them in the engine first).
+    const engineCore = (systemById(normSystem(platform)) as any)?.runtime?.windows?.core as string | undefined;
+    if (engineCore) {
+      const rel = path.join(process.cwd(), "releases");
+      const enginePublished = await fsAccess(path.join(rel, "engine", "savestate-engine.exe")).then(() => true, () => false);
+      checks.push({ name: "SaveState Engine", ok: enginePublished, detail: enginePublished ? "Ready" : "The engine isn't published on this server yet" });
+      emuPath = enginePublished ? "SaveState Engine" : null;
+      let own = false;
+      try { own = !!JSON.parse(await readFile(path.join(rel, "cores", "windows", "x86_64", "cores.json"), "utf8"))[engineCore]; } catch { /* none */ }
+      coreOk = true;
+      coreDetail = own ? `SaveState build of ${engineCore}` : `${engineCore} (libretro's build, fetched on first play)`;
+    } else if (platform === 'ps3') {
       emuPath = await detectRpcs3Path();
       checks.push({ name: 'Emulator (RPCS3)', ok: !!emuPath, detail: emuPath ? emuPath : 'RPCS3 not found — install it or set RPCS3_PATH' });
       coreOk = true; coreDetail = 'Not required (standalone emulator)';

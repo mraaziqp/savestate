@@ -732,6 +732,11 @@ shell = patch(shell, "new page components", "NxHome=(0,s.lazy)", "NxPhoneBackup=
   "NxHome=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.Home}))),NxAccount=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.Account}))),NxAdminHub=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.AdminHub}))),NxPhoneBackup=(0,s.lazy)(");
 shell = patch(shell, "new pages drawn", 'x==="storagelib"&&Pe("manage_system")', 'x==="library"&&(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxLibrary,{})}),',
   'x==="home"&&(0,e.jsx)(NxHome,{}),x==="account"&&(0,e.jsx)(NxAccount,{}),x==="admin"&&Pe("manage_system")&&(0,e.jsx)(NxAdminHub,{}),x==="myvideos"&&(0,e.jsx)(NxPhoneBackup,{key:"v",videosOnly:!0}),x==="storagelib"&&Pe("manage_system")&&(0,e.jsx)(NxLibrary,{}),');
+// Gaming > Systems: the Compatibility Centre (Systems.jsx), for everyone.
+shell = patch(shell, "systems page known", '"myfiles","systems",', 'Bs=["home","account","admin","myvideos","storagelib","brain","myfiles",', 'Bs=["home","account","admin","myvideos","storagelib","brain","myfiles","systems",');
+shell = patch(shell, "systems page title", 'systems:"Systems",', 'ql={home:"Home",', 'ql={home:"Home",systems:"Systems",');
+shell = patch(shell, "systems page component", "NxSystems=(0,s.lazy)", "NxHome=(0,s.lazy)(", "NxSystems=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.Systems}))),NxHome=(0,s.lazy)(");
+shell = patch(shell, "systems page drawn", 'x==="systems"&&', 'x==="home"&&(0,e.jsx)(NxHome,{}),', 'x==="systems"&&(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxSystems,{})}),x==="home"&&(0,e.jsx)(NxHome,{}),');
 // The bar of a section's pages sits above everything, the access gate included.
 {
   const old = '/*NxSectionBar*/["phonebackup","gallery","photos","myfiles","files"].includes(x)&&(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxSection,{tab:x})}),';
@@ -1268,6 +1273,12 @@ for (const chunk of ["MediaHub-", "WatchParty-"]) {
   tl = patch(tl, "atari 2600 plays on stella2014", 'atari2600:"stella2014"',
     'atari2600:"stella","atari 2600":"stella"', 'atari2600:"stella2014","atari 2600":"stella2014"');
   tl = tl.replaceAll(':"mednafen_pce_fast"', ':"mednafen_pce"');
+  // The system registry (systems.js, as window.nxRuns.browserCore) decides the
+  // core; this file's own table only answers for platforms the registry
+  // doesn't know. scripts/test-gaming-registry.mjs checks the two agree.
+  tl = patch(tl, "browser core from the registry", "nxRuns?.browserCore",
+    'function _(n){return p[y(n)]??""}',
+    'function _(n){const r=typeof window<"u"?window.nxRuns?.browserCore?.(n):void 0;return r===void 0?p[y(n)]??"":r??""}');
   if (tl !== before) writeFileSync(file, tl);
 }
 
