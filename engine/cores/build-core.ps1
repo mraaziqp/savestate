@@ -6,13 +6,15 @@
 #
 #   powershell -File engine\cores\build-core.ps1 gambatte
 #   powershell -File engine\cores\build-core.ps1 ppsspp
-param([Parameter(Mandatory)][string]$Core)
+#   powershell -File engine\cores\build-core.ps1 bsnes -Staging   (releases\cores-staging\android: not served)
+param([Parameter(Mandatory)][string]$Core, [switch]$Staging)
 $ErrorActionPreference = 'Stop'
 $Sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:LOCALAPPDATA\Android\Sdk" }
 $Ndk = "$Sdk\ndk\27.3.13750724"
 $CMakeBin = "$Sdk\cmake\3.31.6\bin"
 $Src = 'G:\Projects\savestate-cores'
 $Out = Join-Path $PSScriptRoot '..\..\releases\cores\android'   # served by the host; releases/ stays out of git
+if ($Staging) { $Out = Join-Path $PSScriptRoot '..\..\releases\cores-staging\android' }   # built and tested before it is served
 New-Item -ItemType Directory -Force $Src, $Out | Out-Null
 
 # Each core: its official repository and how it builds for Android.
@@ -37,6 +39,15 @@ $cores = @{
   # GameCube and Wii, as Dolphin's own CI builds its Android core (-DLIBRETRO=ON).
   dolphin         = @{ repo = 'https://github.com/libretro/dolphin.git'; kind = 'cmake'; target = 'dolphin_libretro'; lib = 'build-android\Binaries\dolphin_libretro.so'
                        flags = @('-DLIBRETRO=ON', '-DENABLE_LTO=OFF') }
+  # 2026-12-10, GPL replacements for snes9x and genesis_plus_gx (THIRD_PARTY_CORES.md).
+  bsnes           = @{ repo = 'https://github.com/libretro/bsnes.git'; kind = 'ndk'; jni = 'bsnes\target-libretro\jni'; lib = 'bsnes\target-libretro\libs\arm64-v8a\libretro.so' }
+  smsplus         = @{ repo = 'https://github.com/libretro/smsplus-gx.git'; kind = 'ndk'; jni = 'jni'; lib = 'libs\arm64-v8a\libretro.so' }
+  # Same patch as the Windows build: refuse a save state that isn't clownmdemu's own size.
+  clownmdemu      = @{ repo = 'https://github.com/Clownacy/clownmdemu-libretro.git'; kind = 'cmake'; target = 'clownmdemu_libretro'; lib = 'build-android\clownmdemu_libretro.so'
+                       flags = @('-DUNITY_BUILD=ON')
+                       pre = { $f = 'source\libretro-interface.c'; $t = Get-Content $f -Raw
+                               $t = [regex]::Replace($t, '(?s)(bool retro_unserialize\(.*?)\(void\)size;', '$1if (size != sizeof(SerialisedState)) return false;')
+                               [IO.File]::WriteAllText((Resolve-Path $f), $t) } }
 }
 $c = $cores[$Core]
 if (-not $c) { throw "Unknown core '$Core'. Known: $($cores.Keys -join ', ')" }
@@ -47,6 +58,7 @@ if (-not (Test-Path $dir)) {
 Push-Location $dir
 try {
   $commit = (git rev-parse --short HEAD)
+  if ($c.pre) { & $c.pre }
   if ($c.kind -eq 'ndk') {
     Push-Location $c.jni
     # Short commands: a core with hundreds of files overflows Windows' command-line limit when linking.

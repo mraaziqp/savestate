@@ -26,6 +26,7 @@ Compatibility Service, since the engine runtime itself already exists
 | 2026-12-10 | Owner decision B: GPL cores built for Windows (bsnes, clownmdemu, smsplus) into releases/cores-staging; the app's engine uses them (`ENGINE_CORES` in client-launcher.cjs); registry and licence notices updated; browser Master System on smsplus | Engine self-test passes on all three; not published, not tried through the app |
 | 2026-12-10 | Engine fix: software frame buffer overflow (a core widening the picture mid-frame wrote past our buffer; Tetris on clownmdemu crashed the engine with heap corruption). The core now draws into its own oversized buffer (engine video.rs) | Tetris, Aladdin, Super Turrican, Alex Kidd self-tests pass |
 | 2026-12-10 | Published (owner approved): bsnes, clownmdemu, smsplus and SaveState Engine 0.6.6 | Streaming test passes on 4 games; foreign save state refused |
+| 2026-12-10 | Android (arm64) builds of bsnes, smsplus, clownmdemu (patched) into releases/cores-staging/android (`build-core.ps1 -Staging`) | Built; same system libraries as the published cores, 25 libretro exports each; not run (no phone or Android emulator here) |
 
 ## Files changed (2026-12-10)
 
@@ -49,7 +50,7 @@ scripts/test-gaming-registry.mjs (new), docs/engineering/*.
 ## Next exact action
 
 1. Next app release (owner approval) carries ENGINE_CORES to installed PCs. Cores and engine 0.6.6 are published (2026-12-10).
-2. Android GPL builds of bsnes, smsplus and clownmdemu (build-core.ps1), then point the registry's Android entries at them.
+2. Test the staged Android builds on a phone, then publish them and point the app (devices.js / registry Android entries) at them.
 3. Neo Geo / arcade on a GPL or BSD core (Geolith for .neo sets, or a MAME subtarget); 32X marked unsupported.
 4. GPL/AGPL source archives for each distributed core (clownmdemu is modified, so its patched source is required), linked from the app.
 5. Legal fixtures, Save Manager view, controller profiles (as before).
