@@ -22,6 +22,9 @@ Compatibility Service, since the engine runtime itself already exists
 | 2026-12-10 | Launch check asks the registry: engine systems need the engine and core, not RetroArch | Tested on the test host (commit c118d51) |
 | 2026-12-10 | Licence notices for every core (THIRD_PARTY_CORES.md); non-commercial cores found | Documented; owner decision open |
 | 2026-12-10 | Gaming > Systems page (Compatibility Centre), desktop and phone viewport | Tested; other four themes not checked |
+| 2026-12-10 | Owner decision A: games free on every plan, can't be gated (tiers.ts `NEVER_GATED`, 409 from the plan editor, switch locked in Plans) | Tested on the test host |
+| 2026-12-10 | Owner decision B: GPL cores built for Windows (bsnes, clownmdemu, smsplus) into releases/cores-staging; the app's engine uses them (`ENGINE_CORES` in client-launcher.cjs); registry and licence notices updated; browser Master System on smsplus | Engine self-test passes on all three; not published, not tried through the app |
+| 2026-12-10 | Engine fix: software frame buffer overflow (a core widening the picture mid-frame wrote past our buffer; Tetris on clownmdemu crashed the engine with heap corruption). The core now draws into its own oversized buffer (engine video.rs) | Tetris, Aladdin, Super Turrican, Alex Kidd self-tests pass |
 
 ## Files changed (2026-12-10)
 
@@ -33,7 +36,8 @@ scripts/test-gaming-registry.mjs (new), docs/engineering/*.
 
 | Blocker | Needs |
 | --- | --- |
-| Four cores are non-commercial (snes9x, genesis_plus_gx, picodrive, fbneo; likely mame2003_plus) | Owner decision (THIRD_PARTY_CORES.md) before any paid gaming |
+| Non-commercial cores still used in 13 places (browser SNES/Mega Drive/Neo Geo/arcade, Android SNES/Mega Drive/Neo Geo/arcade, Windows Neo Geo/arcade) | Browser: EmulatorJS's Linux build environment (no WSL or Docker here). Android: NDK builds (build-core.ps1). Neo Geo/arcade: MAME subtarget or Geolith. 32X: no GPL core, mark unsupported |
+| New GPL cores and engine fix not on the host | Owner approval to publish to releases/cores and releases/engine, then a play test through the app |
 | GPL source offer not published | A source archive per distributed core (step after this) |
 | Legal test content | 240p Test Suite has no GitHub release binaries and an unasserted licence on GitHub; each port's licence must be checked, or other homebrew found |
 | PS3, Switch, Wii U | No loadable open-source core exists; capture bridge stays |
@@ -43,8 +47,8 @@ scripts/test-gaming-registry.mjs (new), docs/engineering/*.
 
 ## Next exact action
 
-1. Owner decision on the non-commercial cores (THIRD_PARTY_CORES.md); then, if B, build bsnes and a GPL Neo Geo core with engine/cores/build-core-windows.sh and run the regression.
-2. GPL source archives for each distributed core, linked from the app.
-3. Legal fixtures: check the 240p Test Suite port licences; else find permissively licensed homebrew per verified system.
-4. Save Manager view over /api/engine/states and /api/savefile (versions, restore, conflicts).
-5. Controller profiles: account-saved mappings shared by the browser player and the engine.
+1. Owner approval to publish the three GPL cores and the fixed engine; then play SNES, Mega Drive and Master System through the Windows app.
+2. Android GPL builds of bsnes, smsplus and clownmdemu (build-core.ps1), then point the registry's Android entries at them.
+3. Neo Geo / arcade on a GPL or BSD core (Geolith for .neo sets, or a MAME subtarget); 32X marked unsupported.
+4. GPL/AGPL source archives for each distributed core (clownmdemu is modified, so its patched source is required), linked from the app.
+5. Legal fixtures, Save Manager view, controller profiles (as before).

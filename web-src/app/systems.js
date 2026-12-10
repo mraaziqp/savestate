@@ -174,7 +174,19 @@ export const SYSTEMS = [
 // Engine loads on Windows (our own build where releases/cores/windows lists
 // it); engine.external names an outside program SaveState starts and
 // captures instead. android.core is our own phone build (releases/cores/android).
-export const REGISTRY_VERSION = 1;
+export const REGISTRY_VERSION = 2;
+
+// Licence of each core SaveState uses (read from the core's own licence file,
+// docs/engineering/THIRD_PARTY_CORES.md). "nc" = non-commercial: being
+// replaced (owner decision 2026-12-10: GPL cores, gaming kept out of paid plans).
+export const CORE_LICENCE = {
+  fceumm: "GPL-2.0", snes9x: "nc", bsnes: "GPL-3.0", genesis_plus_gx: "nc", picodrive: "nc", smsplus: "GPL-2.0+",
+  clownmdemu: "AGPL-3.0", gambatte: "GPL-2.0", mgba: "MPL-2.0", stella: "GPL-2.0", stella2014: "GPL-2.0", prosystem: "GPL-2.0",
+  fbneo: "nc", mame2003: "nc", mame2003_plus: "nc", mame: "GPL-2.0", geolith: "BSD-3-Clause",
+  mupen64plus_next: "GPL-2.0", parallel_n64: "GPL-2.0", flycast: "GPL-2.0", ppsspp: "GPL-2.0+", pcsx2: "GPL-3.0",
+  dolphin: "GPL-2.0+", pcsx_rearmed: "GPL-2.0", melonds: "GPL-3.0", melondsds: "GPL-3.0", desmume: "GPL-2.0", citra: "GPL-2.0+",
+  yabause: "GPL-2.0", mednafen_pce: "GPL-2.0", mednafen_pce_fast: "GPL-2.0", handy: "unverified", mednafen_wswan: "GPL-2.0",
+};
 const V = (tested, note) => ({ status: "verified", tested, note });
 const S = (note) => ({ status: "supported", note });
 const X = (note) => ({ status: "experimental", note });
@@ -187,7 +199,7 @@ const RUNTIME = {
   nes: { browser: { core: "fceumm", ...S("Played in the browser in October 2026; not in the 2026-12-09 run.") },
     windows: { core: "fceumm", ...V("2026-11-12") }, android: { core: "fceumm", ...X("Phone build published; untested on a phone.") } },
   snes: { browser: { core: "snes9x", ...V("2026-12-09", "Super Turrican: keys, controller, menu, exit.") },
-    windows: { core: "snes9x", ...V("2026-11-12") }, android: { core: "snes9x", ...X() } },
+    windows: { core: "bsnes", ...X("SaveState's GPL build: Super Turrican passes the engine self-test (picture, save states, rewind, run-ahead), 2026-12-10. Not yet on the host or tried through the app.") }, android: { core: "snes9x", ...X() } },
   n64: { browser: { core: "mupen64plus_next", ...V("2026-12-09", "Dr Mario 64, also on a phone-sized touch screen.") },
     windows: { core: "mupen64plus_next", ...V("2026-11-16", "Mario Kart 64.") }, android: { core: "parallel_n64", ...X() } },
   gb: { browser: { core: "gambatte", ...V("2026-12-09", "Super Mario Land, also on a phone-sized touch screen.") },
@@ -212,11 +224,11 @@ const RUNTIME = {
     android: U("No phone emulator.") },
   psp: { browser: NO_BROWSER, windows: { core: "ppsspp", ...V("2026-11-16", "Daxter.") }, android: { core: "ppsspp", ...X() } },
   genesis: { browser: { core: "genesis_plus_gx", ...V("2026-12-09", "Aladdin, Tetris.") },
-    windows: { core: "genesis_plus_gx", ...V("2026-11-12") }, android: { core: "genesis_plus_gx", ...X() } },
-  mastersystem: { browser: { core: "genesis_plus_gx", ...V("2026-12-09", "Alex Kidd, Arcade Smash Hits.") },
-    windows: { core: "genesis_plus_gx", ...V("2026-11-12") }, android: { core: "genesis_plus_gx", ...X() } },
+    windows: { core: "clownmdemu", ...X("SaveState's GPL build: Aladdin and Tetris pass the engine self-test, 2026-12-10. Not yet on the host or tried through the app.") }, android: { core: "genesis_plus_gx", ...X() } },
+  mastersystem: { browser: { core: "smsplus", ...V("2026-12-10", "SMS Plus GX (GPL): Alex Kidd, Arcade Smash Hits. Game Gear untested.") },
+    windows: { core: "smsplus", ...X("SaveState's GPL build: Alex Kidd passes the engine self-test, 2026-12-10. Game Gear untested. Not yet on the host or tried through the app.") }, android: { core: "genesis_plus_gx", ...X() } },
   segacd: { browser: { core: "genesis_plus_gx", ...X("Needs a Sega CD BIOS; no test game.") },
-    windows: { core: "genesis_plus_gx", ...X("No test game.") }, android: { core: "genesis_plus_gx", ...X() } },
+    windows: { core: "clownmdemu", ...X("SaveState's GPL build (needs no BIOS). No test game.") }, android: { core: "genesis_plus_gx", ...X() } },
   saturn: { browser: { core: "yabause", ...U("Published, but too slow in a browser to be offered.") },
     windows: { core: "yabause", ...X("libretro's build; no recent test.") }, android: P("Handed to Yaba Sanshiro if it is installed.") },
   dreamcast: { browser: NO_BROWSER, windows: { core: "flycast", ...V("2026-11-12") },

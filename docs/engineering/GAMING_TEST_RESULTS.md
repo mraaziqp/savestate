@@ -7,6 +7,32 @@ means headless Chrome at 390x844 with touch emulation, **not** a real phone.
 Scripts: `scripts/game-tests/` (browser), `scripts/test-gaming-registry.mjs`
 (registry). Engine (Windows app) results are in EMULATOR_COMPATIBILITY.md.
 
+## 2026-12-10: GPL cores (engine self-test, Windows)
+
+`savestate-engine selftest`, headless, SaveState's own staging builds
+(releases/cores-staging, not served). "States" = a save state restored and
+replayed gives the same RAM and picture; "rewind" = RAM matched at every step back.
+
+| Core (commit) | Game | Result |
+| --- | --- | --- |
+| bsnes (63ee22f) | Super Turrican | Pass at 300, 1500 and 1800 frames: picture, states, rewind 300/300, run-ahead saves one frame per step. At 450/600 frames the picture is mid-fade (black) and at 1200 an animation masks the Start press: test timing, not a fault. Save/load/save differs by 22 bytes while replay is identical |
+| clownmdemu (a4e557c, patched) | Aladdin, Tetris | Pass at 900 frames: picture, states, rewind 300/300 |
+| smsplus | Alex Kidd in Miracle World | Pass: picture, states. A Master System pad has no Start, so the test presses A |
+
+Found and fixed: Tetris crashed the engine (Windows heap corruption,
+0xC0000374) in its first frame. A gdb backtrace showed it surfacing in the
+audio callback; the cause was the engine's software frame buffer, sized
+exactly to the picture the core asked for at the top of the frame, while
+the game widened the picture mid-frame. The buffer is now separate and
+oversized. After the fix Tetris passes and the other three games still pass.
+
+Also: `test-gaming-registry.mjs` 352 passed, 0 failed (against the r229
+test build); type-check clean.
+
+Not tested: any of this through the Windows app (needs the cores and engine
+published to the host, and opens the engine on this PC); Sega CD and Game
+Gear (no test game); in-game saves (.srm) carried over from the old cores.
+
 ## 2026-12-10: registry and Systems page (build r229 + branch changes)
 
 | Test | Result |

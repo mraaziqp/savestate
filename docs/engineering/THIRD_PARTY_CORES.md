@@ -30,6 +30,9 @@ on 2026-12-10, except where marked "not read" (no local tree).
 | melondsds | DS | JesseTG/melonds-ds | GPL-3.0 | Allowed (GPL terms) |
 | citra | 3DS | libretro/citra | GPL-2.0 | Allowed (GPL terms) |
 | **mame2003_plus** | Arcade (Android) | libretro/mame2003-plus-libretro | MAME licence (not read) | **Believed not allowed** (MAME's licence before 2016 was non-commercial); check |
+| bsnes | SNES (Windows, replacing snes9x) | libretro/bsnes (63ee22f) | GPL-3.0 | Allowed (GPL terms). Our build changes its libretro makefile: OpenMP off and `-lgomp -Wl,-Bdynamic` removed, so the DLL needs no MinGW runtime DLLs |
+| smsplus | Master System, Game Gear (Windows; browser on the CDN) | libretro/smsplus-gx | GPL-2.0+ | Allowed (GPL terms) |
+| clownmdemu | Mega Drive, Sega CD (Windows, replacing genesis_plus_gx) | Clownacy/clownmdemu-libretro (a4e557c) | AGPL-3.0 | Allowed (AGPL terms). **Modified**: our build makes `retro_unserialize` refuse a state that isn't its own size (upstream reads past a foreign state). The modified source must be offered with the binary |
 | EmulatorJS | browser player | EmulatorJS/EmulatorJS (CDN) | GPL-3.0 (not read) | Allowed (GPL terms) |
 
 The browser loads its cores from the EmulatorJS CDN, so SaveState does not
@@ -69,3 +72,15 @@ Options, for the owner (not a legal opinion):
 Recommended: B for SNES (bsnes) and Neo Geo (MAME or Geolith) before any paid
 gaming feature, A meanwhile, and legal advice before charging for anything
 that includes play.
+
+**Decision (owner, 2026-12-10): both A and B.** Games are free on every plan
+and can't be put behind one (server/tiers.ts `NEVER_GATED`; the plan editor
+refuses with 409). The Windows app runs SNES on bsnes, Mega Drive / Sega CD on
+clownmdemu and Master System / Game Gear on smsplus (client-launcher.cjs
+`ENGINE_CORES`; the server's `PLATFORM_CORES` is unchanged because the host
+keys its game records on it). Still non-commercial: the browser's SNES, Mega
+Drive and Neo Geo cores (EmulatorJS builds; a GPL build needs EmulatorJS's
+Linux build environment), the Android SNES and Mega Drive cores (NDK builds
+not done yet), Neo Geo and arcade everywhere (MAME subtarget or Geolith not
+done), and 32X (no GPL core exists). `scripts/test-gaming-registry.mjs` lists
+each remaining use.

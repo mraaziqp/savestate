@@ -242,6 +242,20 @@ const PLATFORM_CORES = {
   gamecube: 'dolphin', wii: 'dolphin',
 };
 
+// Inside SaveState Engine these consoles run on GPL-licensed cores (2026-12-10,
+// the owner: "switch to gpl cores"): Snes9x, Genesis Plus GX and PicoDrive forbid
+// commercial use, and SaveState is sold. PLATFORM_CORES above stays as it is: it
+// also picks cores for the player's own RetroArch, and the host keys its game
+// records on it. In-game saves (.srm) carry over; save states made with the old
+// core don't load in the new one (each core refuses another's states).
+const ENGINE_CORES = {
+  snes: 'bsnes',
+  genesis: 'clownmdemu', megadrive: 'clownmdemu', 'sega genesis': 'clownmdemu',
+  segacd: 'clownmdemu', 'sega cd': 'clownmdemu',
+  mastersystem: 'smsplus', sms: 'smsplus', gamegear: 'smsplus',
+};
+const engineCoreFor = (platKey) => ENGINE_CORES[platKey] || PLATFORM_CORES[platKey];
+
 const CORE_EXT = IS_WIN ? '.dll' : IS_MAC ? '.dylib' : '.so';
 
 // Platforms with no bare-RetroArch fallback — they need a specific standalone
@@ -4486,7 +4500,7 @@ async function handleLaunch(body, origin) {
     // Inside SaveState (SaveState Engine), with the engine's own core and files.
     let engineError = null;
     if (engineFor) {
-      const coreId = PLATFORM_CORES[platKey];
+      const coreId = engineCoreFor(platKey);
       const exe = await ensureEngine(hostUrl);
       const core = exe ? await ensureEngineCore(coreId) : { ok: false, error: 'SaveState Engine isn\u2019t available from the host' };
       if (exe && core.ok) {

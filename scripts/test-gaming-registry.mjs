@@ -112,6 +112,16 @@ ok(![...memberFiles].some((n) => /keys|\.pup$|^firmware.*\.(zip|7z|rar)$/.test(n
 const engineFirst = launcher.match(/const ENGINE_FIRST = new Set\(\[([^\]]*)\]/)?.[1] ?? "";
 for (const id of ["gamecube", "ps2", "psp"]) ok(engineFirst.includes(`'${id}'`), `launcher plays ${id} in the SaveState Engine first`);
 
+// 10. Licences: every core the registry names has a recorded licence; non-commercial ones are listed.
+const used = new Set();
+for (const s of reg.SYSTEMS) for (const d of ["browser", "windows", "android"]) {
+  const r = s.runtime[d];
+  if (r.core && ["verified", "supported", "experimental", "partial"].includes(r.status)) { used.add(r.core + " (" + d + " " + s.id + ")"); ok(!!reg.CORE_LICENCE[r.core], `licence recorded for ${r.core}`); }
+  for (const c of Object.values(r.byPlatform ?? {})) ok(!!reg.CORE_LICENCE[c], `licence recorded for ${c}`);
+}
+const nc = [...used].filter((u) => reg.CORE_LICENCE[u.split(" ")[0]] === "nc");
+console.log(`non-commercial cores still in use (${nc.length}): ${nc.join(", ") || "none"}`);
+
 for (const n of notes) console.log("note", n);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

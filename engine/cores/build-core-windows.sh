@@ -47,6 +47,18 @@ spec() {
     # Settings from libretro's own CI for Citra (MinGW on Windows).
     citra)           echo "https://github.com/libretro/citra.git|.|cmake -G Ninja -B build-win -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DENABLE_DEDICATED_ROOM=OFF -DENABLE_SDL2=OFF -DENABLE_QT=OFF -DENABLE_WEB_SERVICE=OFF -DENABLE_SCRIPTING=OFF -DENABLE_OPENAL=OFF -DENABLE_LIBUSB=OFF -DCITRA_ENABLE_BUNDLE_TARGET=OFF -DCITRA_WARNINGS_AS_ERRORS=OFF -DENABLE_OPT=0 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 && cmake --build build-win --target citra_libretro -j JOBS|build-win/bin/Release/citra_libretro.dll" ;;
     melondsds)       echo "https://github.com/JesseTG/melonds-ds.git|.|cmake -G Ninja -B build-win -DCMAKE_BUILD_TYPE=Release && cmake --build build-win -j JOBS|build-win/src/libretro/melondsds_libretro.dll" ;;
+    # GPL replacements for the non-commercial cores (docs/engineering/THIRD_PARTY_CORES.md).
+    # bsnes (GPL-3) for snes9x; settings from libretro/bsnes .gitlab-ci.yml.
+    # Its libretro makefile links -lgomp even with OpenMP off (the default), and
+    # MSYS2 has no static libgomp: the flag is dropped (our only change to its tree).
+    bsnes)           echo "https://github.com/libretro/bsnes.git|bsnes|rm -rf obj out && mkdir -p obj out && sed -i 's/ -lgomp -Wl,-Bdynamic / /' target-libretro/GNUmakefile && make -f GNUmakefile target=libretro platform=windows compiler=g++ local=false binary=library openmp=false|out/bsnes_libretro.dll" ;;
+    # SMS Plus GX (GPL-2+) for Master System / Game Gear / SG-1000.
+    smsplus)         echo "https://github.com/libretro/smsplus-gx.git|.|make -f Makefile.libretro platform=win|smsplus_libretro.dll" ;;
+    # clownmdemu (AGPL-3) for Mega Drive and Mega-CD; CORE_ARGS from its .gitlab-ci.yml.
+    # Its retro_unserialize ignores the size it is given and reads a whole state, so a
+    # state from another core (Genesis Plus GX, before the GPL switch) reads past the
+    # buffer: the sed makes it refuse any state that isn't exactly its own size.
+    clownmdemu)      echo "https://github.com/Clownacy/clownmdemu-libretro.git|.|sed -i '/^bool retro_unserialize/,/^}/ s/(void)size;/if (size != sizeof(SerialisedState)) return false;/' source/libretro-interface.c && cmake -G Ninja -B build-win -DCMAKE_BUILD_TYPE=Release -DUNITY_BUILD=ON && cmake --build build-win -j JOBS|build-win/clownmdemu_libretro.dll" ;;
     *) return 1 ;;
   esac
 }

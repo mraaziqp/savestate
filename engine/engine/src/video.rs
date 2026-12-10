@@ -5,8 +5,8 @@
 //! happens only when something needs it (a PNG, a thumbnail, the RGBA path to
 //! the page); RGB565 stays 16-bit on the wire and the page's shader expands it.
 //!
-//! For `GET_CURRENT_SOFTWARE_FRAMEBUFFER` the same buffer is handed to the
-//! core to draw into, and then `video_refresh` has nothing to copy.
+//! For `GET_CURRENT_SOFTWARE_FRAMEBUFFER` the core draws into a separate,
+//! oversized buffer and `video_refresh` copies the frame out like any other.
 //!
 //! 0RGB1555 is repacked to RGB565 on arrival (one 16-bit format for the page
 //! to handle), and a GPU core's picture arrives as RGBA8 read back from its
@@ -67,12 +67,17 @@ pub struct Frame {
     pub hardware: bool,
     /// Changes whenever the pixel data changes (used to skip unchanged frames).
     pub serial: u64,
+    /// The buffer handed to the core by GET_CURRENT_SOFTWARE_FRAMEBUFFER. Kept apart
+    /// from `data` so a frame is never read from memory we are resizing, and sized with
+    /// slack: a core may widen the picture mid-frame (Mega Drive H32 to H40) and write
+    /// past the size it asked for at the top of the frame.
+    draw: Vec<u8>,
 }
 
 impl Default for Frame {
     fn default() -> Self {
         // libretro's default format is 0RGB1555 until the core sets another.
-        Self { format: PixelFormat::Rgb1555, data_format: PixelFormat::Rgb565, bottom_up: false, width: 0, height: 0, data: Vec::new(), count: 0, duplicate: false, hardware: false, serial: 0 }
+        Self { format: PixelFormat::Rgb1555, data_format: PixelFormat::Rgb565, bottom_up: false, width: 0, height: 0, data: Vec::new(), count: 0, duplicate: false, hardware: false, serial: 0, draw: Vec::new() }
     }
 }
 
@@ -121,11 +126,6 @@ impl Frame {
             return;
         }
         self.data_format = self.format;
-        // Drawn straight into our buffer (software framebuffer): nothing to copy.
-        if data as *const u8 == self.data.as_ptr() && pitch == row && self.data.len() >= need {
-            self.data.truncate(need);
-            return;
-        }
         if self.data.len() != need {
             self.data.resize(need, 0);
         }
@@ -153,11 +153,13 @@ impl Frame {
     /// A buffer the core may draw into directly (GET_CURRENT_SOFTWARE_FRAMEBUFFER).
     pub fn software_target(&mut self, width: u32, height: u32) -> (*mut c_void, usize) {
         let row = width as usize * self.format.bytes_per_pixel();
-        let need = row * height as usize;
-        if self.data.len() < need {
-            self.data.resize(need, 0);
+        // Twice the asked size plus 64 KB: room for every row to come out wider than
+        // asked. The buffer only grows, and the core asks again at the top of each frame.
+        let room = row * height as usize * 2 + 65536;
+        if self.draw.len() < room {
+            self.draw.resize(room, 0);
         }
-        (self.data.as_mut_ptr() as *mut c_void, row)
+        (self.draw.as_mut_ptr() as *mut c_void, row)
     }
 
     /// The frame as RGBA8 (alpha 255), top row first.
