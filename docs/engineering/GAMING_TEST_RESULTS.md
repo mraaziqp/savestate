@@ -7,6 +7,39 @@ means headless Chrome at 390x844 with touch emulation, **not** a real phone.
 Scripts: `scripts/game-tests/` (browser), `scripts/test-gaming-registry.mjs`
 (registry). Engine (Windows app) results are in EMULATOR_COMPATIBILITY.md.
 
+## 2026-12-10: GPL cores and engine 0.6.6 published, streaming test
+
+Published with the owner's approval: bsnes, clownmdemu, smsplus to
+releases/cores/windows/x86_64 (the live host serves them as SaveState
+builds, checksums match) and SaveState Engine 0.6.6 (frame buffer fix) to
+releases/engine.
+
+Streaming test (scratchpad serve-test.mjs): the published engine started in
+`serve` mode with the launcher's arguments, a WebSocket client in the page's
+place, 4 s of play, Start/A taps, save and load slot 1, quit.
+
+| Core | Game | Pictures in 4 s | Sound packets | Picture changes after input | Save / load | Quit |
+| --- | --- | --- | --- | --- | --- | --- |
+| bsnes | Super Turrican | 241 (256x224) | 240 | 81 | yes / yes | exit 0 |
+| clownmdemu | Tetris | 240 (320x224) | 240 | 14 | yes / yes | exit 0 |
+| clownmdemu | Aladdin | 241 (320x224) | 241 | 38 | yes / yes | exit 0 |
+| smsplus | Alex Kidd | 241 (256x192) | 241 | 48 | yes / yes | exit 0 |
+
+All at 60 fps with no late or dropped frames; rewind available on all four.
+A Genesis Plus GX save state of Aladdin (1,036,288 bytes) loaded into
+clownmdemu: refused ("the core refused that state"), game kept running.
+
+Regression, engine 0.6.6 against already-published cores (self-test):
+gambatte, mgba, genesis_plus_gx pass; stella (run-ahead timing), fbneo
+(Neo Geo BIOS not in the test folder) and mupen64plus_next (no GPU context
+headless) fail identically on the previously published 0.6.5, so not new.
+
+The app's core choice (`engineCoreFor` in client-launcher.cjs) checked on
+its own: SNES -> bsnes, Mega Drive/Sega CD -> clownmdemu, Master System/
+Game Gear -> smsplus, every other console unchanged, RetroArch unchanged.
+Installed apps carry the launcher inside the app, so they keep snes9x and
+genesis_plus_gx until the next app release.
+
 ## 2026-12-10: GPL cores (engine self-test, Windows)
 
 `savestate-engine selftest`, headless, SaveState's own staging builds

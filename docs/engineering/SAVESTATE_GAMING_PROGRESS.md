@@ -25,6 +25,7 @@ Compatibility Service, since the engine runtime itself already exists
 | 2026-12-10 | Owner decision A: games free on every plan, can't be gated (tiers.ts `NEVER_GATED`, 409 from the plan editor, switch locked in Plans) | Tested on the test host |
 | 2026-12-10 | Owner decision B: GPL cores built for Windows (bsnes, clownmdemu, smsplus) into releases/cores-staging; the app's engine uses them (`ENGINE_CORES` in client-launcher.cjs); registry and licence notices updated; browser Master System on smsplus | Engine self-test passes on all three; not published, not tried through the app |
 | 2026-12-10 | Engine fix: software frame buffer overflow (a core widening the picture mid-frame wrote past our buffer; Tetris on clownmdemu crashed the engine with heap corruption). The core now draws into its own oversized buffer (engine video.rs) | Tetris, Aladdin, Super Turrican, Alex Kidd self-tests pass |
+| 2026-12-10 | Published (owner approved): bsnes, clownmdemu, smsplus and SaveState Engine 0.6.6 | Streaming test passes on 4 games; foreign save state refused |
 
 ## Files changed (2026-12-10)
 
@@ -37,7 +38,7 @@ scripts/test-gaming-registry.mjs (new), docs/engineering/*.
 | Blocker | Needs |
 | --- | --- |
 | Non-commercial cores still used in 13 places (browser SNES/Mega Drive/Neo Geo/arcade, Android SNES/Mega Drive/Neo Geo/arcade, Windows Neo Geo/arcade) | Browser: EmulatorJS's Linux build environment (no WSL or Docker here). Android: NDK builds (build-core.ps1). Neo Geo/arcade: MAME subtarget or Geolith. 32X: no GPL core, mark unsupported |
-| New GPL cores and engine fix not on the host | Owner approval to publish to releases/cores and releases/engine, then a play test through the app |
+| Installed apps still pick snes9x / genesis_plus_gx | The launcher is bundled in the app: the switch reaches PCs with the next app release (owner approval) |
 | GPL source offer not published | A source archive per distributed core (step after this) |
 | Legal test content | 240p Test Suite has no GitHub release binaries and an unasserted licence on GitHub; each port's licence must be checked, or other homebrew found |
 | PS3, Switch, Wii U | No loadable open-source core exists; capture bridge stays |
@@ -47,7 +48,7 @@ scripts/test-gaming-registry.mjs (new), docs/engineering/*.
 
 ## Next exact action
 
-1. Owner approval to publish the three GPL cores and the fixed engine; then play SNES, Mega Drive and Master System through the Windows app.
+1. Next app release (owner approval) carries ENGINE_CORES to installed PCs. Cores and engine 0.6.6 are published (2026-12-10).
 2. Android GPL builds of bsnes, smsplus and clownmdemu (build-core.ps1), then point the registry's Android entries at them.
 3. Neo Geo / arcade on a GPL or BSD core (Geolith for .neo sets, or a MAME subtarget); 32X marked unsupported.
 4. GPL/AGPL source archives for each distributed core (clownmdemu is modified, so its patched source is required), linked from the app.
