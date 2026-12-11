@@ -1,6 +1,6 @@
 // Turns someone's choices into CSS variables. No DOM here: the build uses it
 // for the default look, the app for everyone's own, the studio for previews.
-import { THEMES, DEFAULT, ACCENTS, WALLPAPERS } from "./themes.js";
+import { THEMES, DEFAULT, ACCENTS, WALLPAPERS, RENAMED, artUrl, CONTROLS, ART } from "./themes.js";
 
 // ── Colour sums ──
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -17,23 +17,39 @@ export const fit = (c, on, ratio, toward) => {
 };
 const tri = (h) => rgb(h).join(" ");
 
-/** Choices → every setting filled in. */
+const NUM = { dim: [70, 95, 80], text: [85, 125, 100], fxd: [0, 100, 55], fxs: [25, 200, 100], wx: [0, 100, 50], wy: [0, 100, 50], wz: [100, 300, 100], wb: [40, 140, 100], wbl: [0, 30, 0], wo: [20, 100, 100], wsat: [0, 160, 100] };
+const ONE = { ...Object.fromEntries(Object.entries(CONTROLS).map(([k, [, o]]) => [k, o.map(([v]) => v)])), wf: ["cover", "contain"], wsc: ["all", "home", "games", "media", "cloud"] };
+const okFx = (v) => typeof v === "string" && /^[a-z]{2,12}$/.test(v);
+/** Choices → every setting filled in. Anything odd falls back to the theme's own. */
 export function resolve(prefs, deviceLight = false) {
-  const p = prefs ?? {};
+  const p = { ...(prefs ?? {}) };
   const id = THEMES[p.theme] ? p.theme : DEFAULT;
   const t = THEMES[id];
-  const s = { sidebar: "auto", wallpaper: "none", dim: 80, ...t.set, ...p, theme: id };
-  const asked = p.mode ?? t.mode;
+  for (const k of ["wallpaper", "art"]) if (RENAMED[p[k]]) p[k] = RENAMED[p[k]];
+  const s = { sidebar: "auto", width: "normal", wallpaper: "none", dim: 80, text: 100, fxd: 55, fxs: 100, wf: "cover", wsc: "all", ...t.set, theme: id };
+  for (const k in ONE) if (ONE[k].includes(p[k])) s[k] = p[k];
+  if (p.motion === "subtle" || p.motion === "off") s.motion = p.motion;
+  for (const k in NUM) { const [lo, hi, d] = NUM[k]; const v = Number(p[k] ?? s[k] ?? d); s[k] = Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d; }
+  if (okFx(p.fx)) s.fx = p.fx;
+  s.panel = Number.isFinite(Number(p.panel)) && Number(p.panel) >= 35 ? Math.min(100, Math.round(Number(p.panel))) : 0; // 0: the theme's own
+  if (typeof p.art === "string" && (p.art === "" || ART.includes(p.art))) s.art = p.art;
+  if (typeof p.wallpaper === "string" && (p.wallpaper === "mine" || p.wallpaper === "none" || WALLPAPERS[p.wallpaper])) s.wallpaper = p.wallpaper;
+  if (RENAMED[s.art]) s.art = RENAMED[s.art];
+  const asked = ONE.mode.includes(p.mode) ? p.mode : t.mode;
   s.mode = asked;
   s.shown = t.only ?? (asked === "auto" ? (deviceLight ? "light" : "dark") : asked);
   s.accent = p.accent && (ACCENTS[p.accent] || /^#[0-9a-f]{6}$/i.test(p.accent)) ? p.accent : "theme";
+  s.accent2 = p.accent2 && /^#[0-9a-f]{6}$/i.test(p.accent2) ? p.accent2 : "theme";
   return s;
 }
 
 const FONTS = {
   modern: ['"Sora","Inter",ui-sans-serif,system-ui,sans-serif', '"Inter",ui-sans-serif,system-ui,sans-serif'],
   simple: ["ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif", "ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif"],
-  classic: ['Georgia,Cambria,"Times New Roman",serif', '"Inter",ui-sans-serif,system-ui,sans-serif'],
+  classic: ['"Iowan Old Style","Palatino Linotype",Georgia,Cambria,"Times New Roman",serif', '"Inter",ui-sans-serif,system-ui,sans-serif'],
+  rounded: ['"Nunito","Varela Round",ui-rounded,"Sora","Inter",sans-serif', '"Nunito",ui-rounded,"Inter",ui-sans-serif,system-ui,sans-serif'],
+  gaming: ['"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace', '"Inter",ui-sans-serif,system-ui,sans-serif'],
+  compact: ['"Inter",ui-sans-serif,system-ui,sans-serif', '"Inter",ui-sans-serif,system-ui,sans-serif'],
 };
 const STRENGTH = { off: 0, subtle: 0.5, medium: 1, strong: 1.5 };
 const FIRST = ["blue", "indigo", "violet", "purple", "fuchsia"], SECOND = ["cyan", "sky", "teal"];
@@ -45,7 +61,7 @@ export function look(s, wallUrl = "") {
   const bg = plain ? (dark ? "#000000" : "#ffffff") : c.bg, bg2 = plain ? bg : c.bg2;
   const surf = c.surf, ink = c.ink;
   const base = s.accent === "theme" ? t.acc : ACCENTS[s.accent]?.[1] ?? s.accent;
-  const base2 = s.accent === "theme" ? t.acc2 : base;
+  const base2 = s.accent2 !== "theme" ? s.accent2 : s.accent === "theme" ? t.acc2 : base;
   // Text in the accent colour must read on the page and on cards; a filled
   // button must carry its own label. This is what keeps any picked colour safe.
   const grounds = [bg, bg2, surf, mix(surf, ink, 0.1), mix(bg, base, 0.3), mix(surf, base, 0.3), mix(bg, base2, 0.3), mix(surf, base2, 0.3)];
@@ -82,17 +98,27 @@ export function look(s, wallUrl = "") {
     minimal: `radial-gradient(70% 40% at 50% -10%,${a(g1, 0.22)},transparent 70%)`,
     atmospheric: `repeating-radial-gradient(circle at 78% -20%,rgb(${tri(ink)} / ${(0.03 * k).toFixed(3)}) 0 1px,transparent 1px 34px),radial-gradient(60% 48% at var(--nx-p1,80% -6%),${a(g1, dark ? 0.42 : 0.6)},transparent 70%),radial-gradient(50% 44% at var(--nx-p2,6% 100%),${a(g2, dark ? 0.28 : 0.5)},transparent 70%),radial-gradient(34% 34% at var(--nx-p3,100% 78%),${a(g3, dark ? 0.16 : 0.35)},transparent 70%),${top}` };
   v["--nx-bgimg"] = layers[s.bg] ?? "none";
-  const w = s.bg === "off" ? null : s.wallpaper === "mine" ? (wallUrl ? `url("${wallUrl}")` : null) : WALLPAPERS[s.wallpaper] ? (WALLPAPERS[s.wallpaper][1] === "art" ? `url("/wallpapers/${s.wallpaper}.svg")` : WALLPAPERS[s.wallpaper][1]) : null;
+  const pic = (id, small) => WALLPAPERS[id]?.[1] === "art" ? `url("${artUrl(id, small)}")` : WALLPAPERS[id]?.[1];
+  const mine = s.wallpaper === "mine";
+  const w = s.bg === "off" ? null : mine ? (wallUrl ? `url("${wallUrl}")` : null) : WALLPAPERS[s.wallpaper] ? pic(s.wallpaper) : null;
   v["--nx-wall"] = w ?? "none";
-  v["--nx-veil"] = w ? `rgb(${tri(bg)} / ${Math.max(70, Math.min(95, s.dim)) / 100})` : "transparent";
-  v["--nx-art"] = s.art ? `url("/wallpapers/${s.art}.svg")` : "none";
+  v["--nx-wall-sm"] = w && !mine && WALLPAPERS[s.wallpaper][1] === "art" ? pic(s.wallpaper, true) : v["--nx-wall"];
+  v["--nx-veil"] = w ? `rgb(${tri(bg)} / ${(mine ? Math.max(0, Math.min(95, s.dim) - 15) : Math.max(70, Math.min(95, s.dim))) / 100})` : "transparent";
+  // The person's own picture: where it sits, how big, how bright. Built-in ones are centred.
+  Object.assign(v, mine ? {
+    "--nx-wpos": `${s.wx}% ${s.wy}%`, "--nx-wzoom": String(s.wz / 100), "--nx-wsize": s.wf,
+    "--nx-wfilter": `brightness(${s.wb / 100}) saturate(${s.wsat / 100})${s.wbl ? ` blur(${s.wbl}px)` : ""}`, "--nx-wop": String(s.wo / 100),
+  } : { "--nx-wpos": "50% 50%", "--nx-wzoom": "1", "--nx-wsize": "cover", "--nx-wfilter": "none", "--nx-wop": "1" });
+  v["--nx-art"] = s.art ? `url("${artUrl(s.art)}")` : "none";
+  v["--nx-art-sm"] = s.art ? `url("${artUrl(s.art, true)}")` : "none";
 
   // ── Cards, corners, spacing, lettering ──
-  const line = `rgb(${tri(ink)} / .13)`, r = { flat: 12, soft: 22, elevated: 16, glass: 18 }[s.card] ?? 18;
+  const line = `rgb(${tri(ink)} / .13)`, r = { sharp: 6, soft: 12, round: 18, pill: 26 }[s.radius] ?? 16;
+  const panel = s.panel ? s.panel / 100 : null;
   const shadow = dark ? "0 12px 34px rgb(0 0 0 / .34)" : "0 8px 26px rgb(40 44 80 / .13)";
   Object.assign(v, {
-    "--nx-card": s.card === "glass" ? `rgb(${tri(surf)} / .66)` : s.card === "soft" ? mix(bg, ink, dark ? 0.075 : 0.045) : s.card === "elevated" ? surf : mix(bg, surf, 0.75),
-    "--nx-cardline": s.card === "flat" ? line : s.card === "glass" ? `rgb(${tri(ink)} / .1)` : "transparent",
+    "--nx-card": panel != null ? `rgb(${tri(s.card === "soft" ? mix(bg, ink, dark ? 0.075 : 0.045) : surf)} / ${panel})` : s.card === "glass" ? `rgb(${tri(surf)} / .66)` : s.card === "soft" ? mix(bg, ink, dark ? 0.075 : 0.045) : s.card === "elevated" ? surf : s.card === "outline" ? `rgb(${tri(surf)} / .35)` : mix(bg, surf, 0.75),
+    "--nx-cardline": s.card === "flat" ? line : s.card === "glass" ? `rgb(${tri(ink)} / .1)` : s.card === "outline" ? `rgb(${tri(acct)} / .45)` : "transparent",
     "--nx-cardshadow": s.card === "elevated" ? shadow : "none", "--nx-cardblur": s.card === "glass" ? "blur(14px)" : "none",
     "--nx-line": line, "--nx-r": `${r}px`, "--radius-lg": `${r * 0.5}px`, "--radius-xl": `${r * 0.7}px`, "--radius-2xl": `${r}px`, "--radius-3xl": `${r * 1.35}px`,
     "--spacing": { compact: ".22rem", comfortable: ".25rem", spacious: ".275rem" }[s.density] ?? ".25rem",
@@ -100,7 +126,12 @@ export function look(s, wallUrl = "") {
     "--nx-tile": { compact: "96px", comfortable: "124px", spacious: "156px" }[s.density] ?? "124px",
     "--nx-display": (FONTS[s.font] ?? FONTS.modern)[0], "--font-sans": (FONTS[s.font] ?? FONTS.modern)[1], "--default-font-family": (FONTS[s.font] ?? FONTS.modern)[1],
     "--font-weight-black": "700", "--font-weight-extrabold": "700",
+    "--nx-tscale": String(s.text / 100), "--nx-maxw": { narrow: "960px", normal: "1180px", wide: "1480px", full: "100%" }[s.width] ?? "1180px",
+    "--nx-fxs": String(s.fxs / 100), "--nx-fxd": String(s.fxd / 100),
+    "--nx-glow": `0 0 0 1px rgb(${tri(acct)} / .35),0 0 24px rgb(${tri(acct)} / .28)`,
+    "--nx-glow2": `0 0 0 1px rgb(${tri(acct2)} / .3),0 0 22px rgb(${tri(acct2)} / .25)`,
   });
-  return { vars: v, attrs: { "data-nx-theme": s.theme, "data-nx-mode": s.shown, "data-nx-motion": s.motion, "data-nx-side": s.sidebar, "data-nx-bg": s.bg, "data-nx-art": s.art ? "on" : "off", "data-nx-density": s.density } };
+  return { vars: v, attrs: { "data-nx-theme": s.theme, "data-nx-mode": s.shown, "data-nx-motion": s.motion, "data-nx-side": s.sidebar, "data-nx-bg": s.bg, "data-nx-art": s.art ? "on" : "off", "data-nx-density": s.density,
+    "data-nx-fx": s.bg === "off" ? "none" : s.fx, "data-nx-edge": s.edge, "data-nx-font": s.font, "data-nx-card": s.card, "data-nx-radius": s.radius, "data-nx-width": s.width, "data-nx-wscope": w ? s.wsc : "all", "data-nx-wall": w ? (mine ? "mine" : "on") : "off" } };
 }
 export const cssOf = (vars) => Object.entries(vars).map(([k, x]) => `${k}:${x}`).join(";");

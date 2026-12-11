@@ -77,7 +77,7 @@ export function themeCompiled(assets, ledger) {
 const OPEN = "/*nx-theme*/", CLOSE = "/*nx-theme-end*/";
 export function themeFiles(dist, here) {
   const assets = path.join(dist, "assets");
-  for (const [from, to] of [["wallpapers", "wallpapers"], ["fonts", "fonts"]]) {
+  for (const [from, to] of [["wallpapers", "wallpapers"], ["fonts", "fonts"], ["art/themes", "assets/savestate/themes"]]) {
     mkdirSync(path.join(dist, to), { recursive: true });
     for (const f of readdirSync(path.join(here, from))) copyFileSync(path.join(here, from, f), path.join(dist, to, f));
   }

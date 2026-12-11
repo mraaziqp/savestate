@@ -2,31 +2,30 @@
  * Theme Studio: how SaveState looks for one person.
  *
  * One row per account, or per household profile (a child's theme is theirs,
- * not the parent's). The wallpaper sits in the same row, so it is as private
- * as the account, is in the database backup, and has no file path to guess.
+ * not the parent's). Own wallpapers are kept on the device, not here; the
+ * wallpaper column only holds pictures saved by older versions until removed.
  * Every request works on the caller's own row; no route takes a user id.
  */
 import type express from "express";
 import expressLib from "express";
-import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import type { Caller } from "./access.ts";
 
-const MAX_UPLOAD = 12 * 1024 * 1024;
-const MAX_STORED = 2 * 1024 * 1024;
 
 const ONE_OF: Record<string, string[]> = {
   mode: ["auto", "light", "dark"],
   bg: ["solid", "gradient", "atmospheric", "minimal", "off"],
   intensity: ["off", "subtle", "medium", "strong"],
   density: ["compact", "comfortable", "spacious"],
-  card: ["flat", "soft", "elevated", "glass"],
-  motion: ["off", "subtle", "full"],
+  card: ["flat", "soft", "elevated", "glass", "outline"],
+  motion: ["off", "minimal", "subtle", "full"],
   sidebar: ["expanded", "compact", "auto"],
-  font: ["modern", "simple", "classic"],
+  font: ["modern", "simple", "classic", "rounded", "gaming", "compact"],
+  radius: ["sharp", "soft", "round", "pill"],
+  edge: ["none", "hairline", "glow", "neon", "gold", "rgb", "pixel"],
+  width: ["narrow", "normal", "wide", "full"],
 };
+/** Numbers with their range. The wallpaper's own position and filters are not here: they stay on the device. */
+const RANGE: Record<string, [number, number]> = { dim: [70, 95], text: [85, 125], panel: [35, 100], fxd: [0, 100], fxs: [25, 200] };
 /** Only known settings survive; anything odd is dropped, never stored. Theme,
  *  accent and wallpaper names are checked by shape, so a new one needs no server change. */
 export function cleanPrefs(raw: unknown): Record<string, string | number> {
@@ -36,13 +35,13 @@ export function cleanPrefs(raw: unknown): Record<string, string | number> {
   for (const [k, list] of Object.entries(ONE_OF)) if (typeof r[k] === "string" && list.includes(r[k] as string)) out[k] = r[k] as string;
   if (typeof r.theme === "string" && /^[a-z]{2,20}$/.test(r.theme)) out.theme = r.theme;
   if (typeof r.accent === "string" && /^([a-z]{2,20}|#[0-9a-f]{6})$/i.test(r.accent)) out.accent = r.accent.toLowerCase();
-  if (typeof r.wallpaper === "string" && /^[a-z-]{2,20}$/.test(r.wallpaper)) out.wallpaper = r.wallpaper;
-  if (typeof r.dim === "number" && Number.isFinite(r.dim)) out.dim = Math.min(95, Math.max(70, Math.round(r.dim)));
+  if (typeof r.wallpaper === "string" && /^[a-z-]{2,20}$/.test(r.wallpaper) && r.wallpaper !== "mine") out.wallpaper = r.wallpaper;
+  if (typeof r.accent2 === "string" && /^#[0-9a-f]{6}$/i.test(r.accent2)) out.accent2 = r.accent2.toLowerCase();
+  if (typeof r.art === "string" && /^[a-z]{0,20}$/.test(r.art)) out.art = r.art;
+  if (typeof r.fx === "string" && /^[a-z]{2,12}$/.test(r.fx)) out.fx = r.fx;
+  for (const [k, [lo, hi]] of Object.entries(RANGE)) if (typeof r[k] === "number" && Number.isFinite(r[k])) out[k] = Math.min(hi, Math.max(lo, Math.round(r[k] as number)));
   return out;
 }
-const isImage = (b: Buffer) => b.length > 64 && ((b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff)
-  || b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-  || (b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP"));
 
 export type AppearanceDeps = {
   query: <T = any>(sql: string, params?: unknown[]) => Promise<T[] | null>;
@@ -90,32 +89,11 @@ export function registerAppearance(app: express.Express, deps: AppearanceDeps) {
     res.json({ ok: true, prefs });
   }));
 
-  /** Re-drawn by ffmpeg: at most 1920 px, and nothing but pixels left (no location, no camera data). */
-  async function redraw(body: Buffer): Promise<Buffer | null> {
-    const ffmpeg = await deps.ffmpeg?.().catch(() => null);
-    // No ffmpeg: the app already sends a small JPEG drawn by the browser.
-    if (!ffmpeg) return body[0] === 0xff && body.length <= MAX_STORED ? body : null;
-    const dir = await mkdtemp(path.join(os.tmpdir(), "nx-wall-"));
-    try {
-      const from = path.join(dir, "in"), to = path.join(dir, "out.jpg");
-      await writeFile(from, body);
-      const ok = await new Promise<boolean>((done) => execFile(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-max_pixels", "60000000", "-i", from, "-frames:v", "1",
-        "-vf", "scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease", "-map_metadata", "-1", "-q:v", "5", to], { timeout: 20_000, windowsHide: true }, (e) => done(!e)));
-      return ok ? await readFile(to).catch(() => null) : null;
-    } finally { await rm(dir, { recursive: true, force: true }).catch(() => {}); }
-  }
-  let drawing = 0;
-  app.put("/api/appearance/wallpaper", expressLib.raw({ type: () => true, limit: MAX_UPLOAD }), guard(async (req, res, owner) => {
-    const body = req.body as Buffer;
-    if (!Buffer.isBuffer(body) || !isImage(body)) return res.status(415).json({ error: "Choose a photo: JPEG, PNG or WebP." });
-    if (drawing >= 2) return res.status(429).json({ error: "Busy for a moment. Please try again." });
-    drawing++;
-    const out = await redraw(body).finally(() => { drawing--; });
-    if (!out || out.length > MAX_STORED) return res.status(415).json({ error: "That picture couldn't be read. Try another one." });
-    const id = Date.now().toString(36);
-    must(await deps.query(`INSERT INTO user_appearance (owner, wallpaper, wallpaper_id) VALUES ($1, $2, $3)
-      ON CONFLICT (owner) DO UPDATE SET wallpaper = EXCLUDED.wallpaper, wallpaper_id = EXCLUDED.wallpaper_id, updated_at = NOW() RETURNING owner`, [owner, out, id]));
-    res.json({ ok: true, wallpaperId: id, bytes: out.length });
+  // Own wallpapers stay on the device they were chosen on (the app keeps them
+  // in the browser's storage). Nothing new is taken in here; a picture saved
+  // by an older version can still be fetched once (to move it) and removed.
+  app.put("/api/appearance/wallpaper", guard(async (_req, res) => {
+    res.status(410).json({ error: "Your own wallpaper now stays on your device. Update SaveState and choose it again." });
   }));
   app.get("/api/appearance/wallpaper", guard(async (_req, res, owner) => {
     const r = must(await deps.query<{ wallpaper: Buffer | null }>("SELECT wallpaper FROM user_appearance WHERE owner = $1", [owner]))[0];

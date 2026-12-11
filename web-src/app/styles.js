@@ -127,7 +127,8 @@ select.nxa-input option{background:var(--nx-surf);color:rgb(var(--nx-w))}
 .hm h1,.hm h2{font-family:var(--nx-display);font-weight:600;letter-spacing:-.02em}
 .hm{gap:calc(var(--nx-gap)*1.4)}
 .hm-hero{position:relative;overflow:hidden;border-radius:calc(var(--nx-r)*1.35);min-height:340px;display:flex;align-items:flex-end;background:var(--nx-card);border:1px solid var(--nx-cardline);box-shadow:var(--nx-cardshadow)}
-.hm-art{position:absolute;inset:0;background:var(--nx-art) center 75%/cover}
+.hm-art{position:absolute;inset:0;background:var(--nx-art) center 60%/cover;animation:nxFade .6s ease both}
+@media(max-width:900px){.hm-art{background-image:var(--nx-art-sm,var(--nx-art))}}
 .hm-art::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgb(var(--nx-bgc) / .92),rgb(var(--nx-bgc) / .74) 45%,rgb(var(--nx-bgc) / .05) 78%),linear-gradient(0deg,rgb(var(--nx-bgc) / .6),transparent 50%)}
 .hm-in{position:relative;padding:clamp(20px,3vw,40px);width:min(100%,560px)}
 .hm-in h1{font-size:clamp(28px,3.6vw,44px);line-height:1.1;overflow-wrap:anywhere}

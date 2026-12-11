@@ -2,6 +2,7 @@
 // Drawn in place of the old "Game Hub" (build.mjs "games home"), with the same
 // games and the same actions. Installing emulators and scanning disks are the
 // owner's, folded away at the foot.
+import { Img } from "./imagery.jsx";
 import React, { useMemo, useState } from "react";
 import { useStyles, Icon, goTab } from "./lib.jsx";
 import { SYSTEMS } from "./systems.js";
@@ -34,13 +35,12 @@ const CSS = `
 `;
 const NAMES = Object.fromEntries(SYSTEMS.map((s) => [s.id, s.name]));
 const sys = (p) => NAMES[norm(p)] ?? String(p ?? "").toUpperCase();
-const art = (g) => g?.boxArt ? (window.nxThumb ? window.nxThumb(g.boxArt) : g.boxArt) : "";
+const art = (g) => { const raw = g?.boxArt || (g?.id ? `/api/art/${encodeURIComponent(g.id)}` : ""); return raw ? (window.nxThumb ? window.nxThumb(raw) : raw) : ""; };
 const ago = (d) => { const n = Math.floor((Date.now() - new Date(d).getTime()) / 86400000); return n < 1 ? "today" : n < 2 ? "yesterday" : n < 60 ? `${n} days ago` : "a while ago"; };
 
 function Game({ g, play }) {
-  const [bad, setBad] = useState(false);
   const src = art(g);
-  return <button className="gh-game" onClick={() => play(g)} aria-label={`Play ${g.title}, ${sys(g.platform)}`}><span>{src && !bad ? <img src={src} alt="" loading="lazy" onError={() => setBad(true)} /> : <span style={{ padding: 10 }}>{g.title}</span>}</span><b>{g.title}</b><span className="nxa-dim" style={{ fontSize: 13 }}>{sys(g.platform)}</span></button>;
+  return <button className="gh-game" onClick={() => play(g)} aria-label={`Play ${g.title}, ${sys(g.platform)}`}><span><Img src={src} kind="game" title={g.title} system={sys(g.platform)} /></span><b>{g.title}</b><span className="nxa-dim" style={{ fontSize: 13 }}>{sys(g.platform)}</span></button>;
 }
 
 export function GamesHome({ games, loading, play, all, platform, kinds, recent: played, fresh, setUp, setUpState, setUpText, scan, scanning }) {
@@ -51,12 +51,13 @@ export function GamesHome({ games, loading, play, all, platform, kinds, recent: 
   const recent = useMemo(() => (played ?? []).filter((g) => new Date(g.lastPlayed).getFullYear() > 1970), [played]);
   const last = recent[0];
   const top = last ?? fresh.find((g) => g.boxArt) ?? fresh[0];
+  const real = top?.boxArt ? art(top) : ""; // a drawn stand-in makes a poor hero backdrop
   const admin = document.documentElement.getAttribute("data-nx-admin") === "1";
-  const box = top && art(top) !== bad ? art(top) : "";
+  const box = real && real !== bad ? real : "";
   return (
     <div className="nxa"><style>{CSS}</style><div className="gh">
       <section className="gh-hero nx-dark">
-        <div className={`gh-bg${box ? " art" : ""}`} style={{ backgroundImage: `url("${box || "/wallpapers/planet.svg"}")` }} aria-hidden="true" />
+        <div className={`gh-bg${box ? " art" : ""}`} style={{ backgroundImage: `url("${box || "/assets/savestate/themes/arcade.webp"}")` }} aria-hidden="true" />
         <div className="gh-in"><div style={{ minWidth: 0 }}>
           <h1>{top ? top.title : loading ? "Getting your games" : "No games here yet"}</h1>
           <p>{top ? `${sys(top.platform)}. ${last ? `Last played ${ago(last.lastPlayed)}.` : "Try something new."}` : loading ? "One moment." : "Play a mini game now, or set up this device for your own games."}</p>

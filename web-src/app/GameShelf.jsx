@@ -5,6 +5,7 @@
 // cards off screen (content-visibility), and the first 240 are drawn before
 // the rest so the page shows at once. Every card stays in the page, so a
 // controller moving down always finds the next row (boot.js navigation).
+import { Img } from "./imagery.jsx";
 import React, { useState, useEffect, useMemo, useRef, useDeferredValue } from "react";
 import { SYSTEMS } from "./systems.js";
 import { norm } from "./devices.js";
@@ -46,12 +47,13 @@ const letterOf = (t) => { const c = String(t ?? "").trim().charAt(0).toUpperCase
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
 function Cover({ g }) {
-  const [bad, setBad] = useState(false);
-  const src = g.boxArt && !bad ? (window.nxThumb ? window.nxThumb(g.boxArt) : g.boxArt) : "";
+  // No art on record: the server draws a cover from the title (and looks for real art meanwhile).
+  const raw = g.boxArt || (g.id ? `/api/art/${encodeURIComponent(g.id)}` : "");
+  const src = raw ? (window.nxThumb ? window.nxThumb(raw) : raw) : "";
   const badge = getMultiplayerBadge(g);
   return (
     <div className="nxs-art" style={{ background: g.dominantColor || "#1a1a2e" }}>
-      {src ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} /> : <div className="nxs-ph">{g.title}</div>}
+      <Img src={src} kind="game" title={g.title} system={sysName(g.platform)} />
       <span className="nxs-sys">{sysName(g.platform)}</span>
       {badge && (
         <span

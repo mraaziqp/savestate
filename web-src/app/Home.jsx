@@ -1,6 +1,7 @@
 // Home: a greeting and the one big thing to do, then what you were watching
 // and playing, then your newest photos. Everything shown is the person's own;
 // a part with nothing in it isn't drawn. No graphs, nothing technical.
+import { Img } from "./imagery.jsx";
 import React, { useState, useEffect } from "react";
 import { useStyles, api, Icon, Note, goTab, token } from "./lib.jsx";
 import { useEntitlements } from "./TabGate.jsx";
@@ -12,10 +13,7 @@ function useGet(url, on = true) {
   useEffect(() => { let live = true; if (on) api(url).then((r) => live && setD(r), () => {}); return () => { live = false; }; }, [url, on]);
   return d;
 }
-const Art = ({ src, icon, size = 26 }) => {
-  const [bad, setBad] = useState(false);
-  return src && !bad ? <img src={src} alt="" loading="lazy" onError={() => setBad(true)} /> : <Icon name={icon} size={size} />;
-};
+const Art = ({ src, kind, title, system }) => <Img src={src} kind={kind} title={title} system={system} />;
 const Head = ({ title, link, onClick }) => <div className="hm-head"><h2>{title}</h2>{link && <button className="nxa-link" onClick={onClick}>{link}</button>}</div>;
 const Go = ({ icon, title, text, onClick }) => <button className="nxa-card hm-go" onClick={onClick}><Icon name={icon} size={26} /><span><b>{title}</b><span className="nxa-dim">{text}</span></span><Icon name="arrow" size={18} /></button>;
 const left = (m) => { const n = Math.max(1, Math.round((m.duration - m.currentTime) / 60)); return n < 60 ? `${n} min left` : `${Math.floor(n / 60)} h ${n % 60} min left`; };
@@ -58,10 +56,10 @@ export function Home() {
         </div></section>
       {(top || played.length > 0) && <div className="hm-two">
         {top && <section><Head title="Continue watching" link="All media" onClick={media} />
-          <button className="hm-show nx-dark" onClick={media} aria-label={`${nameOf(top)}, ${left(top)}`}><Art src={still(top)} icon="film" size={40} /><span className="hm-cap nx-dark"><b>{nameOf(top)}</b><span>{left(top)}</span><i><u style={{ width: `${Math.min(100, (top.currentTime / top.duration) * 100)}%` }} /></i></span></button>
-          {others.length > 0 && <div className="hm-more">{others.map((m, i) => <button key={m.relPath ?? i} onClick={media}><span><Art src={still(m)} icon="film" /></span>{nameOf(m)}</button>)}</div>}</section>}
+          <button className="hm-show nx-dark" onClick={media} aria-label={`${nameOf(top)}, ${left(top)}`}><Art src={still(top)} kind="film" title={nameOf(top)} /><span className="hm-cap nx-dark"><b>{nameOf(top)}</b><span>{left(top)}</span><i><u style={{ width: `${Math.min(100, (top.currentTime / top.duration) * 100)}%` }} /></i></span></button>
+          {others.length > 0 && <div className="hm-more">{others.map((m, i) => <button key={m.relPath ?? i} onClick={media}><span><Art src={still(m)} kind="film" title={nameOf(m)} /></span>{nameOf(m)}</button>)}</div>}</section>}
         {played.length > 0 && <section><Head title="Recently played" link="All games" onClick={games} />
-          <div className="hm-games">{played.map((g) => <button key={g.game_id} onClick={games}><span><Art src={`/api/art/${encodeURIComponent(g.game_id)}`} icon="game" /></span><span><b>{g.title}</b><span className="nxa-dim">{g.platform}</span></span></button>)}</div></section>}
+          <div className="hm-games">{played.map((g) => <button key={g.game_id} onClick={games}><span><Art src={`/api/art/${encodeURIComponent(g.game_id)}`} kind="game" title={g.title} system={g.platform} /></span><span><b>{g.title}</b><span className="nxa-dim">{g.platform}</span></span></button>)}</div></section>}
       </div>}
       {cloud?.recent?.length > 0 && <section><Head title="Latest in My Cloud" link="Open My Cloud" onClick={() => goTab("phonebackup")} />
         <div className="hm-pics">{cloud.recent.map((f) => <button key={f.path} className="pb-tile" onClick={() => goTab("phonebackup")} aria-label={f.name}><Thumb f={f} thumbs={cloud.thumbs} /></button>)}</div></section>}

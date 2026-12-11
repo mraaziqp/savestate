@@ -12,6 +12,7 @@ import "./devices.js";
 import "./savesync.js";
 import { sectionOf, openTabs } from "./sections.js";
 import { startTheme } from "./theme.js";
+import { standIn } from "./standin.js";
 
 (() => {
   if (window.__nexusBoot) return;
@@ -296,6 +297,29 @@ import { startTheme } from "./theme.js";
   // Card covers were full size (60-75 KB each, 200+ on Games). On a phone
   // the cards ask for /api/art/<id>?w=360 (about 12 KB); the server makes it.
   const smallScreen = (() => { try { return matchMedia("(max-width: 767px)").matches; } catch { return false; } })();
+  // ── Pictures that fail ─────────────────────────────────────────────────
+  // The older pages show the browser's broken-picture icon or an empty box
+  // when a cover, poster or photo can't load. Every failed picture gets one
+  // quiet retry, then a designed stand-in for what it is (imagery.jsx).
+  document.addEventListener("error", (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || img.dataset.nxfb === "2" || img.src.startsWith("data:")) return;
+    if (!img.dataset.nxfb) {
+      img.dataset.nxfb = "1";
+      const again = img.src + (img.src.includes("?") ? "&" : "?") + "retry=1";
+      setTimeout(() => { if (img.isConnected) img.src = again; }, 1200);
+      return;
+    }
+    img.dataset.nxfb = "2";
+    const src = img.src, box = img.getBoundingClientRect();
+    const title = img.alt || img.closest("[aria-label]")?.getAttribute("aria-label") || img.closest("[title]")?.getAttribute("title") || "";
+    const kind = /tmdb|poster|backdrop|img-proxy|\/media\//.test(src) ? "film" : /\/api\/(art|games)\//.test(src) || img.closest(".nxs-art,.gh-game,[data-game]") ? "game"
+      : box.width && box.width < 72 && Math.abs(box.width - box.height) < 4 ? "avatar" : "photo";
+    img.removeAttribute("srcset");
+    img.src = standIn(kind, { title });
+    img.classList.add("nx-fallback");
+  }, true);
+
   window.nxThumb = (src) => (smallScreen && typeof src === "string" && /\/api\/art\/[\w-]+$/.test(src) ? `${src}?w=360` : src);
 
   // ── Refusals ────────────────────────────────────────────────────────────

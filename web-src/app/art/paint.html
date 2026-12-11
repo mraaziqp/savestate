@@ -1,0 +1,208 @@
+<!doctype html>
+<!-- SaveState's theme backgrounds, painted in code. node web-src/app/art/render.mjs
+     opens this page in headless Chrome and saves each picture as WebP. -->
+<meta charset="utf-8"><body style="margin:0;background:#000"><canvas id="c"></canvas>
+<script>
+const W = 1920, H = 1080;
+let seed = 1;
+const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+const R = (a, b) => a + rnd() * (b - a);
+// Value noise and fractal noise.
+let perm;
+function noiseSeed(s) { seed = s; perm = new Uint8Array(512); const p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
+const fade = (t) => t * t * (3 - 2 * t);
+function vn(x, y) { const xi = Math.floor(x) & 255, yi = Math.floor(y) & 255, xf = x - Math.floor(x), yf = y - Math.floor(y); const h = (a, b) => perm[perm[a] + b] / 255; const u = fade(xf), v = fade(yf); const a = h(xi, yi), b = h(xi + 1, yi), c = h(xi, yi + 1), d = h(xi + 1, yi + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }
+function fbm(x, y, o = 5) { let s = 0, a = 0.5, f = 1, n = 0; for (let i = 0; i < o; i++) { s += a * vn(x * f, y * f); n += a; a *= 0.5; f *= 2.03; } return s / n; }
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const lerp = (a, b, t) => a + (b - a) * t;
+const mixc = (a, b, t) => a.map((x, i) => lerp(x, b[i], t));
+const ramp = (stops, t) => { t = Math.max(0, Math.min(1, t)); for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) { const [p0, c0] = stops[i - 1], [p1, c1] = stops[i]; return mixc(hex(c0), hex(c1), (t - p0) / (p1 - p0 || 1)); } return hex(stops[stops.length - 1][1]); };
+// Paint a field pixel by pixel at a reduced size, then stretch it smoothly.
+function field(ctx, f, scale = 4, alpha = 1) {
+  const w = Math.ceil(W / scale), h = Math.ceil(H / scale), c = new OffscreenCanvas(w, h), x2 = c.getContext("2d"), img = x2.createImageData(w, h), d = img.data;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [r, g, b, a = 255] = f(x / w, y / h); const i = (y * w + x) * 4; d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = a; }
+  x2.putImageData(img, 0, 0); ctx.save(); ctx.globalAlpha = alpha; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; ctx.drawImage(c, 0, 0, W, H); ctx.restore();
+}
+function glow(ctx, x, y, r, col, a) { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${hex(col)},${a})`); g.addColorStop(1, `rgba(${hex(col)},0)`); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+function stars(ctx, n, maxR = 1.4, a = 0.9, yMax = 1) { for (let i = 0; i < n; i++) { const r = Math.pow(rnd(), 3) * maxR + 0.3; ctx.fillStyle = `rgba(255,255,255,${R(0.2, a)})`; ctx.beginPath(); ctx.arc(R(0, W), R(0, H * yMax), r, 0, 6.283); ctx.fill(); } }
+function grain(ctx, a = 0.05) { const c = new OffscreenCanvas(W, H), x = c.getContext("2d"), img = x.createImageData(W, H), d = img.data; for (let i = 0; i < d.length; i += 4) { const v = rnd() * 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255 * a; } x.putImageData(img, 0, 0); ctx.drawImage(c, 0, 0); }
+function vignette(ctx, a = 0.55) { const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.75); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${a})`); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+function ribbon(ctx, pts, width, col, a, blur) { ctx.save(); ctx.filter = `blur(${blur}px)`; ctx.globalCompositeOperation = "lighter"; ctx.strokeStyle = `rgba(${hex(col)},${a})`; ctx.lineWidth = width; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length - 2; i += 3) ctx.bezierCurveTo(...pts[i], ...pts[i + 1], ...pts[i + 2]); ctx.stroke(); ctx.restore(); }
+function ridge(ctx, base, amp, rough, col, s) { noiseSeed(s); ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, H); for (let x = 0; x <= W; x += 4) ctx.lineTo(x, base - fbm(x / 400 * rough, s, 6) * amp); ctx.lineTo(W, H); ctx.fill(); }
+const sky = (ctx, stops) => { const g = ctx.createLinearGradient(0, 0, 0, H); for (const [p, c] of stops) g.addColorStop(p, c); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); };
+
+const ART = {
+  signature(ctx) {
+    sky(ctx, [[0, "#070a24"], [0.55, "#0d1238"], [1, "#05061a"]]);
+    noiseSeed(11);
+    field(ctx, (x, y) => { const n = fbm(x * 3 + 2, y * 2.2, 6), m = fbm(x * 1.4 + 9, y * 1.6 + 3, 4); const c = ramp([[0, "#070a24"], [0.45, "#151a55"], [0.62, "#3a2a9a"], [0.75, "#6d5cff"], [0.88, "#4fd3f2"], [1, "#e8e4ff"]], Math.pow(n * 0.75 + m * 0.5, 1.35) * 1.05); return [...c, 255 * Math.min(1, n * 1.15)]; }, 4, 0.85);
+    ribbon(ctx, [[-100, 820], [400, 560], [900, 900], [1300, 520], [1600, 300], [1800, 420], [2050, 250]], 140, "#6d5cff", 0.32, 60);
+    ribbon(ctx, [[-100, 700], [500, 480], [900, 760], [1400, 440], [1700, 260], [1900, 330], [2050, 160]], 46, "#45d4f0", 0.35, 22);
+    ribbon(ctx, [[-100, 760], [500, 540], [950, 820], [1400, 500], [1700, 320], [1900, 380], [2050, 220]], 6, "#cfe9ff", 0.55, 3);
+    glow(ctx, 1500, 260, 700, "#9a4ae0", 0.22); glow(ctx, 300, 950, 700, "#1f7fd1", 0.2);
+    seed = 4; stars(ctx, 420, 1.3, 0.8); vignette(ctx, 0.5); grain(ctx, 0.035);
+  },
+  aurora(ctx) {
+    sky(ctx, [[0, "#020812"], [0.6, "#06202a"], [1, "#041015"]]);
+    seed = 7; stars(ctx, 600, 1.2, 0.8, 0.7);
+    noiseSeed(5);
+    for (let pass = 0; pass < 3; pass++) {
+      const col = ["#1fdba5", "#3ad8c8", "#8c5cff"][pass];
+      ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.filter = `blur(${[6, 10, 18][pass]}px)`;
+      for (let x = -50; x < W + 50; x += 3) {
+        const base = 380 + Math.sin(x / 260 + pass) * 120 + fbm(x / 500, pass * 3, 4) * 160 + pass * 40;
+        const h = 260 + fbm(x / 120, 9 + pass, 4) * 360, a = Math.pow(fbm(x / 90, 2 + pass, 3), 1.5) * 0.75;
+        const g = ctx.createLinearGradient(0, base - h, 0, base); g.addColorStop(0, `rgba(${hex(col)},0)`); g.addColorStop(0.8, `rgba(${hex(col)},${a})`); g.addColorStop(1, `rgba(${hex(col)},${a * 0.2})`);
+        ctx.fillStyle = g; ctx.fillRect(x, base - h, 3, h);
+      }
+      ctx.restore();
+    }
+    ridge(ctx, 960, 120, 2.2, "#031018", 3); ridge(ctx, 1020, 80, 3, "#01070b", 8);
+    vignette(ctx, 0.45); grain(ctx, 0.03);
+  },
+  obsidian(ctx) {
+    ctx.fillStyle = "#030304"; ctx.fillRect(0, 0, W, H); seed = 21;
+    const pts = Array.from({ length: 70 }, () => [R(-200, W + 200), R(-200, H + 200)]);
+    for (let y = 0; y < H; y += 6) for (let x = 0; x < W; x += 6) { /* Voronoi facets, painted coarse then softened */ }
+    const c = new OffscreenCanvas(W / 3, H / 3), x2 = c.getContext("2d"), img = x2.createImageData(W / 3, H / 3), d = img.data;
+    const shade = pts.map(() => [R(0, 1), R(-1, 1), R(-1, 1)]);
+    for (let y = 0; y < H / 3; y++) for (let x = 0; x < W / 3; x++) { let b = 1e9, bi = 0, b2 = 1e9; for (let i = 0; i < pts.length; i++) { const dx = pts[i][0] / 3 - x, dy = pts[i][1] / 3 - y, e = dx * dx + dy * dy; if (e < b) { b2 = b; b = e; bi = i; } else if (e < b2) b2 = e; } const [l, gx, gy] = shade[bi]; const edge = Math.sqrt(b2) - Math.sqrt(b) < 1.2 ? 1 : 0; const v = 6 + l * 18 + (gx * x / (W / 3) + gy * y / (H / 3)) * 14 + edge * 22; const i = (y * W / 3 + x) * 4; d[i] = v; d[i + 1] = v * 1.02; d[i + 2] = v * 1.1; d[i + 3] = 255; }
+    x2.putImageData(img, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(c, 0, 0, W, H);
+    glow(ctx, 1450, 200, 800, "#4cc9f0", 0.08); glow(ctx, 300, 900, 700, "#8ea2ff", 0.06); vignette(ctx, 0.6); grain(ctx, 0.04);
+  },
+  cyber(ctx) {
+    sky(ctx, [[0, "#04050f"], [0.55, "#120b2e"], [0.75, "#2a0f3a"], [1, "#05050c"]]);
+    glow(ctx, 960, 760, 900, "#ff2fb0", 0.2); glow(ctx, 400, 700, 600, "#00b7ff", 0.18);
+    seed = 31;
+    const layer = (n, minH, maxH, col, win, blur) => { ctx.save(); ctx.filter = `blur(${blur}px)`; let x = -40; while (x < W) { const w = R(40, 130), h = R(minH, maxH); ctx.fillStyle = col; ctx.fillRect(x, 820 - h, w, h + 300); if (win) for (let yy = 820 - h + 10; yy < 820; yy += 14) for (let xx = x + 6; xx < x + w - 6; xx += 12) if (rnd() < win) { ctx.fillStyle = rnd() < 0.5 ? "rgba(0,210,255,.75)" : rnd() < 0.5 ? "rgba(255,80,200,.7)" : "rgba(255,220,160,.6)"; ctx.fillRect(xx, yy, 5, 7); } x += w + R(2, 12); } ctx.restore(); };
+    layer(0, 200, 520, "#140c2a", 0.12, 4); layer(0, 120, 360, "#0b0718", 0.2, 1.5);
+    // reflections on a wet street
+    ctx.save(); ctx.translate(0, 1640); ctx.scale(1, -1); ctx.globalAlpha = 0.18; ctx.filter = "blur(8px)"; ctx.drawImage(ctx.canvas, 0, 0, W, 820, 0, 0, W, 820); ctx.restore();
+    ctx.fillStyle = "rgba(5,5,14,.55)"; ctx.fillRect(0, 820, W, H);
+    seed = 8; for (let i = 0; i < 90; i++) { const c = rnd() < 0.5 ? "#00d1ff" : "#ff4fd8"; const r = R(8, 50); ctx.fillStyle = `rgba(${hex(c)},${R(0.05, 0.16)})`; ctx.beginPath(); ctx.arc(R(0, W), R(450, H), r, 0, 6.28); ctx.fill(); }
+    ctx.strokeStyle = "rgba(180,200,255,.08)"; ctx.lineWidth = 1; for (let i = 0; i < 400; i++) { const x = R(0, W), y = R(0, H); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 6, y + 26); ctx.stroke(); }
+    vignette(ctx, 0.55); grain(ctx, 0.04);
+  },
+  synthwave(ctx) {
+    sky(ctx, [[0, "#0d0420"], [0.35, "#2c0b4a"], [0.55, "#8a1f6e"], [0.62, "#ff6a7a"], [0.64, "#1a0630"], [1, "#09021a"]]);
+    seed = 41; stars(ctx, 300, 1.1, 0.7, 0.45);
+    const sy = 600, sr = 230; const g = ctx.createLinearGradient(0, sy - sr, 0, sy + sr); g.addColorStop(0, "#ffd36a"); g.addColorStop(0.55, "#ff5c8a"); g.addColorStop(1, "#c42c9a");
+    ctx.save(); ctx.beginPath(); ctx.arc(960, sy, sr, Math.PI, 0); ctx.closePath(); ctx.clip(); ctx.fillStyle = g; ctx.fillRect(700, sy - sr, 520, sr); ctx.globalCompositeOperation = "destination-out"; for (let i = 0; i < 7; i++) { const y = sy - 20 - i * 26; ctx.fillRect(700, y, 520, 4 + i * 1.6); } ctx.restore();
+    glow(ctx, 960, 560, 520, "#ff4f9a", 0.3);
+    ridge(ctx, 690, 150, 2.6, "#2a0b44", 12); ridge(ctx, 700, 90, 3.5, "#1a0630", 17);
+    ctx.fillStyle = "#0b0219"; ctx.fillRect(0, 690, W, H);
+    ctx.save(); ctx.strokeStyle = "rgba(255,79,216,.55)"; ctx.lineWidth = 2; ctx.shadowColor = "#ff4fd8"; ctx.shadowBlur = 12;
+    for (let i = -30; i <= 30; i++) { ctx.beginPath(); ctx.moveTo(960 + i * 12, 690); ctx.lineTo(960 + i * 160, H); ctx.stroke(); }
+    for (let k = 0; k < 16; k++) { const y = 690 + Math.pow(k / 16, 2.2) * 400; ctx.globalAlpha = 0.25 + k / 20; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+    ctx.restore(); glow(ctx, 960, 700, 900, "#29e6ff", 0.08); vignette(ctx, 0.45); grain(ctx, 0.035);
+  },
+  holo(ctx) {
+    noiseSeed(51);
+    field(ctx, (x, y) => { const n = fbm(x * 1.3, y * 1.3, 2); const t = Math.sin((x * 3.2 + y * 2.1 + n * 1.8) * 2.2) * 0.5 + 0.5; const u = Math.sin((x * -2 + y * 3.4 + n * 2) * 1.7) * 0.5 + 0.5; const c = mixc(ramp([[0, "#7ef9ff"], [0.35, "#b59cff"], [0.7, "#ff9cf3"], [1, "#fff2c8"]], t), [24, 20, 52], 0.25 + u * 0.35); return c; }, 3);
+    glow(ctx, 600, 300, 700, "#ffffff", 0.18); vignette(ctx, 0.35); grain(ctx, 0.025);
+  },
+  arcade(ctx) {
+    sky(ctx, [[0, "#07050f"], [0.6, "#120a24"], [1, "#05040a"]]);
+    seed = 61; const cols = ["#ff4d6d", "#ffbe0b", "#3a86ff", "#8338ec", "#06d6a0"];
+    for (let row = 0; row < 3; row++) { const s = 1 - row * 0.28, y = 560 - row * 90, n = 9 + row * 4; ctx.save(); ctx.filter = `blur(${row * 4 + 1}px)`; for (let i = 0; i < n; i++) { const x = (i + 0.5) * W / n + R(-20, 20), w = 120 * s, h = 380 * s, c = cols[Math.floor(rnd() * cols.length)];
+      ctx.fillStyle = "#0c0a18"; ctx.fillRect(x - w / 2, y, w, h); const g = ctx.createLinearGradient(0, y + 30 * s, 0, y + 150 * s); g.addColorStop(0, c); g.addColorStop(1, "#140c2a"); ctx.fillStyle = g; ctx.globalAlpha = 0.9 - row * 0.2; ctx.fillRect(x - w / 2 + 12 * s, y + 30 * s, w - 24 * s, 110 * s); ctx.globalAlpha = 1; glowAt(ctx, x, y + 80 * s, 180 * s, c, 0.25); } ctx.restore(); }
+    ctx.fillStyle = "rgba(4,3,10,.7)"; ctx.fillRect(0, 900, W, H);
+    for (let i = 0; i < 70; i++) { const c = cols[Math.floor(rnd() * cols.length)]; ctx.fillStyle = `rgba(${hex(c)},${R(0.05, 0.14)})`; ctx.beginPath(); ctx.arc(R(0, W), R(0, 500), R(10, 60), 0, 6.28); ctx.fill(); }
+    vignette(ctx, 0.6); grain(ctx, 0.04);
+  },
+  cinema(ctx) {
+    sky(ctx, [[0, "#0d0505"], [0.4, "#1a0707"], [1, "#050202"]]);
+    glow(ctx, 960, 40, 900, "#f2d08a", 0.22);
+    ctx.fillStyle = "rgba(240,220,190,.10)"; ctx.fillRect(360, 40, 1200, 260);
+    for (let row = 0; row < 9; row++) { const t = row / 8, y = 430 + Math.pow(t, 1.4) * 700, s = 0.45 + t * 1.3, n = Math.round(26 - t * 12), curve = 40 * s;
+      for (let i = 0; i < n; i++) { const u = i / (n - 1) - 0.5, x = 960 + u * (1100 + t * 1800), yy = y - Math.cos(u * 3) * curve; const w = (1100 + t * 1800) / n * 0.86, h = 70 * s;
+        const g = ctx.createLinearGradient(0, yy - h, 0, yy + h * 0.4); g.addColorStop(0, `rgb(${120 - t * 30},${18},${24})`); g.addColorStop(1, "#1a0406"); ctx.fillStyle = g; roundRect(ctx, x - w / 2, yy - h, w, h * 1.25, 10 * s); ctx.fill(); ctx.fillStyle = "rgba(255,200,170,.07)"; ctx.fillRect(x - w / 2 + 4, yy - h + 3, w - 8, 3 * s); } }
+    for (let i = 0; i < 14; i++) { const y = 520 + i * 40; glowAt(ctx, 160 + i * 18, y, 26, "#ffb35a", 0.5); glowAt(ctx, 1760 - i * 18, y, 26, "#ffb35a", 0.5); }
+    vignette(ctx, 0.7); grain(ctx, 0.05);
+  },
+  gold(ctx) {
+    ctx.fillStyle = "#07060a"; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "rgba(224,182,79,.8)"; ctx.lineWidth = 1.6;
+    const cell = 240;
+    for (let y = -cell; y < H + cell; y += cell / 2) for (let x = -cell; x < W + cell; x += cell) { const ox = (Math.round(y / (cell / 2)) % 2) * cell / 2; for (let r = 20; r <= cell / 2; r += 16) { ctx.beginPath(); ctx.arc(x + ox, y + cell / 2, r, Math.PI, 0); ctx.stroke(); } }
+    const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, "rgba(0,0,0,.2)"); g.addColorStop(0.5, "rgba(0,0,0,.55)"); g.addColorStop(1, "rgba(0,0,0,.15)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    glow(ctx, 1400, 250, 800, "#f2d58a", 0.12); glow(ctx, 400, 900, 700, "#c9a24a", 0.1); vignette(ctx, 0.7); grain(ctx, 0.04);
+  },
+  sunset(ctx) {
+    sky(ctx, [[0, "#1b1040"], [0.3, "#5a2a7a"], [0.48, "#d8507a"], [0.58, "#ff9a5c"], [0.62, "#ffc98a"], [0.621, "#3a1d4a"], [1, "#0e0820"]]);
+    glow(ctx, 1220, 660, 520, "#ffd9a0", 0.55); ctx.fillStyle = "#fff0d0"; ctx.beginPath(); ctx.arc(1220, 668, 70, Math.PI, 0); ctx.fill();
+    seed = 71; for (let i = 0; i < 160; i++) { const y = 672 + Math.pow(rnd(), 1.6) * 400, w = R(30, 260) * (1 - (y - 672) / 600), x = 1220 + R(-1, 1) * (y - 640) * 0.9; ctx.fillStyle = `rgba(255,${R(150, 220)},${R(120, 170)},${R(0.08, 0.35) * (1 - (y - 672) / 420)})`; ctx.fillRect(x - w / 2, y, w, 2); }
+    noiseSeed(73); ctx.save(); ctx.globalAlpha = 0.35; field(ctx, (x, y) => { const n = fbm(x * 4, y * 14, 5); return [255, 180, 200, y < 0.5 && n > 0.55 ? (n - 0.55) * 900 * (0.5 - y) : 0]; }, 4); ctx.restore();
+    vignette(ctx, 0.45); grain(ctx, 0.03);
+  },
+  tropical(ctx) {
+    sky(ctx, [[0, "#02140f"], [1, "#062a1f"]]);
+    glow(ctx, 1500, 150, 900, "#ffd27a", 0.16);
+    seed = 81;
+    for (let layer = 0; layer < 4; layer++) { const shade = ["#04281d", "#063826", "#0a4a32", "#0f5c3d"][layer]; ctx.save(); ctx.filter = `blur(${(3 - layer) * 3}px)`; for (let k = 0; k < 7; k++) frond(ctx, R(-100, W + 100), R(-200, H + 200), R(500, 900) * (0.7 + layer * 0.15), R(0, 6.28), shade); ctx.restore(); }
+    vignette(ctx, 0.6); grain(ctx, 0.03);
+  },
+  emerald(ctx) { noiseSeed(91); field(ctx, (x, y) => { const n = fbm(x * 1.1, y * 1.1, 2); const v = Math.sin((x * 5 + y * 2.5 + n * 2.4) * 1.5) * 0.5 + 0.5; const h = Math.pow(v, 3); return mixc(ramp([[0, "#02120b"], [0.5, "#064d32"], [0.85, "#10b981"], [1, "#c8f7df"]], v * 0.75 + h * 0.3), [0, 0, 0], 0.15); }, 3); vignette(ctx, 0.55); grain(ctx, 0.02); },
+  chrome(ctx) { noiseSeed(101); field(ctx, (x, y) => { const n = fbm(x * 1.2, y * 1.2, 2); const v = Math.sin((x * 4 - y * 3 + n * 2.6) * 1.8) * 0.5 + 0.5; const s = Math.pow(v, 6); return ramp([[0, "#0e1014"], [0.4, "#3a404c"], [0.7, "#9aa4b4"], [0.9, "#dfe8f2"], [1, "#9ad7ff"]], v * 0.8 + s * 0.35); }, 3); vignette(ctx, 0.5); grain(ctx, 0.02); },
+  galaxy(ctx) {
+    ctx.fillStyle = "#03020a"; ctx.fillRect(0, 0, W, H); noiseSeed(111);
+    field(ctx, (x, y) => { const dx = x - 0.55, dy = (y - 0.5) * 0.56; const r = Math.hypot(dx, dy), a = Math.atan2(dy, dx); const n = fbm(x * 5, y * 5, 6); const arm = Math.pow(Math.sin(a * 2 + r * 16 + n * 1.5) * 0.5 + 0.5, 5) * Math.exp(-r * 3.6); const v = arm * (0.2 + n * 0.9) + Math.exp(-r * 28) * 1.1 + Math.pow(n, 3) * 0.35; return [...ramp([[0, "#03020a"], [0.25, "#2a1260"], [0.5, "#6a3cff"], [0.75, "#ff6ad5"], [1, "#fff4ff"]], v), 255]; }, 3);
+    seed = 9; stars(ctx, 1600, 1.4, 0.9); vignette(ctx, 0.4);
+  },
+  paper(ctx) { noiseSeed(121); field(ctx, (x, y) => { const n = fbm(x * 30, y * 30, 3), f = fbm(x * 3, y * 3, 3); const v = 236 + (n - 0.5) * 10 + (f - 0.5) * 8 - y * 8; return [v + 6, v + 1, v - 10]; }, 1); const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, "rgba(255,255,255,.35)"); g.addColorStop(1, "rgba(120,90,50,.08)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); },
+  frost(ctx) { noiseSeed(131); field(ctx, (x, y) => { const n = fbm(x * 4, y * 4, 5); const v = 0.55 + n * 0.45; return ramp([[0, "#b8d4ea"], [0.6, "#e6f1fa"], [1, "#ffffff"]], v); }, 2); seed = 3; for (let i = 0; i < 260; i++) { ctx.fillStyle = `rgba(255,255,255,${R(0.2, 0.7)})`; ctx.beginPath(); ctx.arc(R(0, W), R(0, H), R(0.5, 2.4), 0, 6.28); ctx.fill(); } glow(ctx, 1400, 200, 900, "#ffffff", 0.4); },
+  sand(ctx) {
+    sky(ctx, [[0, "#f6e3c4"], [1, "#e2b98a"]]);
+    for (let k = 0; k < 7; k++) { const base = 380 + k * 110, g = ctx.createLinearGradient(0, base - 120, 0, base + 160); g.addColorStop(0, ["#f3d6ab", "#ecc898", "#e3b884", "#d9a872", "#cf9a64", "#c48c58", "#b97f4e"][k]); g.addColorStop(1, "#a86f45"); ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, H); for (let x = 0; x <= W; x += 8) ctx.lineTo(x, base + Math.sin(x / (300 + k * 60) + k * 1.7) * (50 + k * 8) + Math.sin(x / 90 + k) * 6); ctx.lineTo(W, H); ctx.fill(); }
+    glow(ctx, 1500, 120, 900, "#fff3dc", 0.35); grain(ctx, 0.03);
+  },
+  peaks(ctx) {
+    sky(ctx, [[0, "#0b1530"], [0.5, "#23355f"], [0.75, "#4a5c8a"], [1, "#101a33"]]);
+    seed = 5; stars(ctx, 220, 1, 0.6, 0.4); glow(ctx, 1350, 520, 700, "#9fb3ff", 0.18);
+    const cols = ["#3d4f7c", "#2c3b63", "#1f2c4d", "#141e38", "#0b1226"];
+    cols.forEach((c, i) => { ridge(ctx, 560 + i * 110, 280 - i * 30, 1.6 + i * 0.4, c, 200 + i * 7); const g = ctx.createLinearGradient(0, 480 + i * 110, 0, 760 + i * 110); g.addColorStop(0, "rgba(160,180,230,0)"); g.addColorStop(0.45, "rgba(160,180,230,.12)"); g.addColorStop(1, "rgba(160,180,230,0)"); ctx.fillStyle = g; ctx.fillRect(0, 480 + i * 110, W, 280); });
+    vignette(ctx, 0.45); grain(ctx, 0.03);
+  },
+  arena(ctx) {
+    ctx.fillStyle = "#04040a"; ctx.fillRect(0, 0, W, H);
+    const beams = [["#ff0055", 300], ["#00ff88", 760], ["#0088ff", 1160], ["#a020ff", 1620]];
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.filter = "blur(18px)";
+    for (const [c, x] of beams) for (const tilt of [-1, 1]) { const g = ctx.createLinearGradient(x, 0, x + tilt * 400, H); g.addColorStop(0, `rgba(${hex(c)},.55)`); g.addColorStop(1, `rgba(${hex(c)},0)`); ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x - 10, -10); ctx.lineTo(x + 10, -10); ctx.lineTo(x + tilt * 420 + 160, H); ctx.lineTo(x + tilt * 420 - 160, H); ctx.fill(); }
+    ctx.restore(); noiseSeed(141); ctx.save(); ctx.globalAlpha = 0.25; field(ctx, (x, y) => { const n = fbm(x * 3, y * 3, 5); return [200, 200, 255, n * 255 * y]; }, 4); ctx.restore();
+    ctx.fillStyle = "#020205"; ctx.fillRect(0, 880, W, H); ctx.fillStyle = "rgba(255,255,255,.08)"; ctx.fillRect(0, 878, W, 2);
+    vignette(ctx, 0.6); grain(ctx, 0.04);
+  },
+  pixel(ctx) {
+    const w = 320, h = 180, c = new OffscreenCanvas(w, h), p = c.getContext("2d");
+    const g = p.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "#1b1f45"); g.addColorStop(0.55, "#5a3d7a"); g.addColorStop(0.75, "#e0806a"); g.addColorStop(1, "#f2c14e"); p.fillStyle = g; p.fillRect(0, 0, w, h);
+    seed = 151; for (let i = 0; i < 60; i++) { p.fillStyle = rnd() < 0.8 ? "#ffffff" : "#ffd27a"; p.fillRect(Math.floor(R(0, w)), Math.floor(R(0, 70)), 1, 1); }
+    p.fillStyle = "#ffe2a8"; p.fillRect(220, 96, 14, 14); p.fillRect(218, 98, 18, 10);
+    noiseSeed(152);
+    const hill = (base, amp, f, col, s) => { p.fillStyle = col; for (let x = 0; x < w; x++) { const y = Math.round(base - fbm(x / 60 * f, s, 4) * amp); p.fillRect(x, y, 1, h - y); } };
+    hill(140, 60, 1, "#3c2f5c", 1); hill(150, 26, 2, "#2a2347", 4);
+    for (let x = 0; x < w; x += 6) { const bh = Math.floor(R(4, 22)); p.fillStyle = "#1c1836"; p.fillRect(x, 150 - bh, 5, bh); if (rnd() < 0.6) { p.fillStyle = "#f2c14e"; p.fillRect(x + 1 + Math.floor(R(0, 3)), 150 - bh + 2 + Math.floor(R(0, Math.max(1, bh - 4))), 1, 1); } }
+    hill(178, 30, 1.6, "#14112a", 8); hill(184, 12, 3, "#0c0a1c", 11);
+    ctx.imageSmoothingEnabled = false; ctx.drawImage(c, 0, 0, W, H);
+  },
+  ocean(ctx) {
+    sky(ctx, [[0, "#0a5a8a"], [0.35, "#063a62"], [1, "#020f22"]]);
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.filter = "blur(14px)"; seed = 161;
+    for (let i = 0; i < 16; i++) { const x = R(200, 1800), w = R(30, 120), tilt = R(-260, 260); const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, `rgba(160,230,255,${R(0.12, 0.28)})`); g.addColorStop(1, "rgba(160,230,255,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x - w / 2, -20); ctx.lineTo(x + w / 2, -20); ctx.lineTo(x + tilt + w, H); ctx.lineTo(x + tilt - w, H); ctx.fill(); }
+    ctx.restore(); noiseSeed(162); ctx.save(); ctx.globalAlpha = 0.3; field(ctx, (x, y) => { const n = fbm(x * 8, y * 3, 4); return [180, 240, 255, Math.max(0, n - 0.55) * 700 * (1 - y)]; }, 3); ctx.restore();
+    for (let i = 0; i < 160; i++) { ctx.fillStyle = `rgba(200,240,255,${R(0.1, 0.4)})`; ctx.beginPath(); ctx.arc(R(0, W), R(0, H), R(0.6, 2.5), 0, 6.28); ctx.fill(); }
+    vignette(ctx, 0.5); grain(ctx, 0.03);
+  },
+  noir(ctx) {
+    ctx.fillStyle = "#070707"; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.translate(W * 0.42, -160); ctx.rotate(0.38); ctx.filter = "blur(10px)";
+    for (let i = 0; i < 11; i++) { const g = ctx.createLinearGradient(0, 0, 0, 1500); g.addColorStop(0, "rgba(235,235,235,.22)"); g.addColorStop(1, "rgba(235,235,235,0)"); ctx.fillStyle = g; ctx.fillRect(-700, i * 64, 1500, 30); }
+    ctx.restore(); glow(ctx, 1500, 150, 700, "#ffffff", 0.1); vignette(ctx, 0.7); grain(ctx, 0.08);
+  },
+};
+function glowAt(ctx, x, y, r, col, a) { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${hex(col)},${a})`); g.addColorStop(1, `rgba(${hex(col)},0)`); ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2); }
+function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function frond(ctx, x, y, len, ang, col) { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(len * 0.5, -len * 0.12, len, 0); ctx.stroke(); for (let t = 0.08; t < 1; t += 0.045) { const px = len * t, py = -len * 0.12 * 4 * t * (1 - t) * 0.5, l = len * 0.28 * Math.sin(t * Math.PI) + 20; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px + l * 0.4, py + s * l * 0.5, px + l * 0.55, py + s * l); ctx.quadraticCurveTo(px + l * 0.15, py + s * l * 0.5, px, py); ctx.fill(); } } ctx.restore(); }
+
+window.paint = (name) => { const c = document.getElementById("c"); c.width = W; c.height = H; const ctx = c.getContext("2d"); ctx.filter = "none"; ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over"; seed = 1; ART[name](ctx); return [c.toDataURL("image/webp", 0.8), (() => { const s = document.createElement("canvas"); s.width = 960; s.height = 540; const x = s.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(c, 0, 0, 960, 540); return s.toDataURL("image/webp", 0.78); })()]; };
+window.names = Object.keys(ART);
+</script>

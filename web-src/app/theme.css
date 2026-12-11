@@ -5,7 +5,8 @@ body{font-family:var(--font-sans)}
 /* ── Background: page colour, then the person's picture behind a veil, then light ── */
 .nx-bg,.nx-bg i,.nx-bg b{position:absolute;inset:0;pointer-events:none;display:block}
 .nx-bg{background:var(--nx-bg);overflow:hidden}
-.nx-bg i{background:var(--nx-wall) center/cover no-repeat}
+.nx-bg i{background:var(--nx-wall) var(--nx-wpos,50% 50%)/var(--nx-wsize,cover) no-repeat;transform:scale(var(--nx-wzoom,1));transform-origin:var(--nx-wpos,50% 50%);filter:var(--nx-wfilter,none);opacity:var(--nx-wop,1)}
+@media(max-width:900px){.nx-bg i{background-image:var(--nx-wall-sm,var(--nx-wall))}}
 .nx-bg i::after{content:"";position:absolute;inset:0;background:var(--nx-veil)}
 .nx-bg b{background:var(--nx-bgimg)}
 html[data-nx-motion=full] .nx-bg b{inset:-6%;animation:nxDrift 48s ease-in-out infinite alternate}
@@ -51,7 +52,7 @@ html:not([data-nx-tools]) .nx-mhead .nx-admin-only:not(.nx-mtool){display:none!i
 .nx-mhead .rounded-xl.flex-none.text-black{background:var(--nx-fill);color:var(--nx-on)}
 .sticky.from-\[\#0a0a14\]{background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 .sticky.from-\[\#0a0a14\] input{background:var(--nx-surf);min-height:48px;font-size:16px}
-.nx-mhero{min-height:clamp(300px,42vw,440px)!important;border-color:transparent!important;background:#0a1026 url(/wallpapers/sea.svg) center 70%/cover;border-radius:calc(var(--nx-r)*1.35)!important}
+.nx-mhero{min-height:clamp(300px,42vw,440px)!important;border-color:transparent!important;background:#0a1026 url(/assets/savestate/themes/cinema.webp) center 60%/cover;border-radius:calc(var(--nx-r)*1.35)!important}
 .nx-mhero h3{font-family:var(--nx-display);font-weight:600;font-size:clamp(28px,4vw,50px)!important;line-height:1.08;letter-spacing:-.025em}
 .nx-mhero>.bg-gradient-to-t{background:linear-gradient(90deg,rgb(8 10 26 / .86),rgb(8 10 26 / .45) 50%,transparent 80%),linear-gradient(0deg,rgb(8 10 26 / .8),transparent 60%)!important}
 .nx-mhero .text-xs{font-size:14px}.nx-mhero .bg-cyan-400.text-black{min-height:48px;padding-inline:22px;font-size:15px;font-weight:600;background:var(--nx-fill);color:var(--nx-on)}
@@ -62,7 +63,7 @@ html:not([data-nx-tools]) .nx-mhead .nx-admin-only:not(.nx-mtool){display:none!i
 .bg-nexus-accent:not(.text-black) span{color:#fff!important}
 .text-black[class*="bg-green-500/"]{background-color:var(--color-green-500)}.text-black[class*="bg-orange-500/"]{background-color:var(--color-orange-500)}.text-black[class*="bg-cyan-500/"]{background-color:var(--color-cyan-500)}.text-black[class*="bg-emerald-500/"]{background-color:var(--color-emerald-500)}.text-black[class*="bg-amber-500/"]{background-color:var(--color-amber-500)}.text-white[class*="bg-fuchsia-500/"]{background-color:var(--nx-fillw);--color-white:#fff}
 /* ── Always dark: players, and text on pictures ── */
-html :is(.nx-dark,[data-nx-art=on] .hm-hero,.pb-view,.fixed.bg-black,.bg-black:has(video),.nxw-hero:not(.skel),.nxw-rating,.nxw-poster-fallback,.fixed:has(>video),.fixed:has(#ejs-game-container),[data-nx-dark]){--nx-w:255 255 255;--nx-k:0 0 0;--nx-s:20 22 40;--nx-bgc:8 9 20;--nx-bg:#08090f;--nx-surf:#141628;--color-white:#fff;--color-black:#000;--nx-ok:#4ade9f;--nx-warn:#fbc54a;--nx-bad:#ff8fa0;--nx-acc:var(--nx-dacc);--nx-acc2:var(--nx-dacc2);--nx-accc:var(--nx-daccc);--nx-acc2c:var(--nx-dacc2c);--color-nexus-accent:var(--nx-dacc);--color-nexus-cyan:var(--nx-dacc2);--color-nexus-muted:#b9bdd0;--color-gray-400:#c3c6d6;--color-gray-500:#b0b4c8;--color-blue-300:var(--nx-dacc);--color-blue-400:var(--nx-dacc);--color-indigo-300:var(--nx-dacc);--color-indigo-400:var(--nx-dacc);--color-violet-300:var(--nx-dacc);--color-violet-400:var(--nx-dacc);--color-purple-300:var(--nx-dacc);--color-purple-400:var(--nx-dacc);--color-fuchsia-300:var(--nx-dacc);--color-fuchsia-400:var(--nx-dacc);--color-cyan-200:var(--nx-dacc2);--color-cyan-300:var(--nx-dacc2);--color-cyan-400:var(--nx-dacc2);--color-sky-200:var(--nx-dacc2);--color-sky-300:var(--nx-dacc2);--color-sky-400:var(--nx-dacc2);--color-teal-200:var(--nx-dacc2);--color-teal-300:var(--nx-dacc2);--color-teal-400:var(--nx-dacc2);--color-emerald-300:#6ee7b7;--color-emerald-400:#34d399;--color-green-400:#4ade80;--color-amber-300:#fcd34d;--color-amber-400:#fbbf24;--color-yellow-300:#fde047;--color-yellow-400:#facc15;--color-red-300:#fca5a5;--color-red-400:#f87171;--color-rose-300:#fda4af;--color-rose-400:#fb7185;--color-pink-400:#f472b6;--color-orange-400:#fb923c;--nx-line:rgb(255 255 255 / .16);--acc:var(--nx-dacc);--acc2:var(--nx-dacc2);--text:#fff;--dim:rgb(255 255 255 / .8);--faint:rgb(255 255 255 / .72);--line:rgb(255 255 255 / .16);--panel:#141628;--panel2:#141628;--ok:#4ade9f;--warn:#fbc54a;--bad:#ff8fa0;color:#fff;color-scheme:dark}
+html :is(.nx-dark,[data-nx-mode=dark][data-nx-art=on] .hm-hero,.pb-view,.fixed.bg-black,.bg-black:has(video),.nxw-hero:not(.skel),.nxw-rating,.nxw-poster-fallback,.fixed:has(>video),.fixed:has(#ejs-game-container),[data-nx-dark]){--nx-w:255 255 255;--nx-k:0 0 0;--nx-s:20 22 40;--nx-bgc:8 9 20;--nx-bg:#08090f;--nx-surf:#141628;--color-white:#fff;--color-black:#000;--nx-ok:#4ade9f;--nx-warn:#fbc54a;--nx-bad:#ff8fa0;--nx-acc:var(--nx-dacc);--nx-acc2:var(--nx-dacc2);--nx-accc:var(--nx-daccc);--nx-acc2c:var(--nx-dacc2c);--color-nexus-accent:var(--nx-dacc);--color-nexus-cyan:var(--nx-dacc2);--color-nexus-muted:#b9bdd0;--color-gray-400:#c3c6d6;--color-gray-500:#b0b4c8;--color-blue-300:var(--nx-dacc);--color-blue-400:var(--nx-dacc);--color-indigo-300:var(--nx-dacc);--color-indigo-400:var(--nx-dacc);--color-violet-300:var(--nx-dacc);--color-violet-400:var(--nx-dacc);--color-purple-300:var(--nx-dacc);--color-purple-400:var(--nx-dacc);--color-fuchsia-300:var(--nx-dacc);--color-fuchsia-400:var(--nx-dacc);--color-cyan-200:var(--nx-dacc2);--color-cyan-300:var(--nx-dacc2);--color-cyan-400:var(--nx-dacc2);--color-sky-200:var(--nx-dacc2);--color-sky-300:var(--nx-dacc2);--color-sky-400:var(--nx-dacc2);--color-teal-200:var(--nx-dacc2);--color-teal-300:var(--nx-dacc2);--color-teal-400:var(--nx-dacc2);--color-emerald-300:#6ee7b7;--color-emerald-400:#34d399;--color-green-400:#4ade80;--color-amber-300:#fcd34d;--color-amber-400:#fbbf24;--color-yellow-300:#fde047;--color-yellow-400:#facc15;--color-red-300:#fca5a5;--color-red-400:#f87171;--color-rose-300:#fda4af;--color-rose-400:#fb7185;--color-pink-400:#f472b6;--color-orange-400:#fb923c;--nx-line:rgb(255 255 255 / .16);--acc:var(--nx-dacc);--acc2:var(--nx-dacc2);--text:#fff;--dim:rgb(255 255 255 / .8);--faint:rgb(255 255 255 / .72);--line:rgb(255 255 255 / .16);--panel:#141628;--panel2:#141628;--ok:#4ade9f;--warn:#fbc54a;--bad:#ff8fa0;color:#fff;color-scheme:dark}
 /* ── Light themes: the status colours need their dark shades ── */
 html[data-nx-mode=light]{--color-emerald-100:#04513b;--color-emerald-200:#04513b;--color-emerald-300:#04694b;--color-emerald-400:#04694b;--color-emerald-500:#057a56;--color-emerald-900:#d3f5e6;--color-emerald-950:#e8faf2;
 --color-green-200:#0b5228;--color-green-300:#0b6a31;--color-green-400:#0b6a31;--color-green-500:#0d7a38;--color-green-900:#d8f5e0;--color-green-950:#eafaee;--color-lime-300:#3f6212;--color-lime-400:#3f6212;--color-lime-500:#4d7c0f;--color-lime-950:#f3fbe2;
@@ -114,3 +115,77 @@ html:not([data-nx-side=expanded]) .nexus-sidebar-desktop{width:76px}
 html:not([data-nx-side=expanded]) .nexus-sidebar-desktop :is(nav button>span,.md\:block:has(>p),.nx-side-more,button[aria-haspopup]>:not(:first-child)){display:none!important}
 html:not([data-nx-side=expanded]) .nexus-sidebar-desktop nav button[data-gpnav]{justify-content:center}
 }
+
+/* ══ r230: themes, personalisation and motion ══ */
+html{font-size:calc(100% * var(--nx-tscale,1))}
+.nxa-page{max-width:var(--nx-maxw,1180px)}
+.nx-bg .nx-fxc{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.nx-bg::before,.nx-bg::after{content:"";position:absolute;inset:0;pointer-events:none}
+/* Own picture only on some pages */
+html[data-nx-wscope=home]:not([data-nx-sec=home]) .nx-bg i,html[data-nx-wscope=games]:not([data-nx-sec=games]) .nx-bg i,html[data-nx-wscope=media]:not([data-nx-sec=media]) .nx-bg i,html[data-nx-wscope=cloud]:not([data-nx-sec=cloud]) .nx-bg i{display:none}
+/* ── Effects drawn in CSS ── */
+html[data-nx-fx=grain] .nx-bg::after{opacity:.07;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+html[data-nx-fx=paper] .nx-bg::after{opacity:.05;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55' numOctaves='4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+html[data-nx-fx=scan] .nx-bg::after{background:repeating-linear-gradient(0deg,rgb(0 0 0 / .22) 0 1px,transparent 1px 3px);opacity:.55}
+html[data-nx-fx=pixels] .nx-bg::after{background-image:linear-gradient(rgb(var(--nx-w) / .035) 1px,transparent 1px),linear-gradient(90deg,rgb(var(--nx-w) / .035) 1px,transparent 1px);background-size:8px 8px}
+html[data-nx-fx=circuit] .nx-bg::after{opacity:.5;background-image:linear-gradient(rgb(var(--nx-accc) / .07) 1px,transparent 1px),linear-gradient(90deg,rgb(var(--nx-accc) / .07) 1px,transparent 1px),radial-gradient(circle,rgb(var(--nx-acc2c) / .35) 1.5px,transparent 2px);background-size:56px 56px,56px 56px,112px 112px;-webkit-mask-image:radial-gradient(90% 80% at 70% 20%,#000,transparent);mask-image:radial-gradient(90% 80% at 70% 20%,#000,transparent)}
+html[data-nx-fx=grid] .nx-bg::after{top:60%;background-image:linear-gradient(rgb(var(--nx-accc) / .45) 1px,transparent 1px),linear-gradient(90deg,rgb(var(--nx-acc2c) / .35) 1px,transparent 1px);background-size:64px 40px;transform:perspective(320px) rotateX(62deg);transform-origin:50% 0;-webkit-mask-image:linear-gradient(transparent,#000 50%);mask-image:linear-gradient(transparent,#000 50%);opacity:.3}
+html[data-nx-fx=grid][data-nx-motion=full] .nx-bg::after{animation:nxGrid calc(3s / var(--nx-fxs,1)) linear infinite}
+@keyframes nxGrid{to{background-position:0 40px,0 0}}
+html[data-nx-fx=aurora] .nx-bg::before{inset:-20% -10% 30%;background:radial-gradient(40% 30% at 30% 40%,rgb(var(--nx-accc) / .45),transparent 70%),radial-gradient(35% 28% at 65% 30%,rgb(var(--nx-acc2c) / .4),transparent 70%),radial-gradient(30% 25% at 50% 55%,rgb(var(--nx-accc) / .25),transparent 70%);filter:blur(30px)}
+html[data-nx-fx=aurora]:is([data-nx-motion=full],[data-nx-motion=subtle]) .nx-bg::before{animation:nxAurora calc(26s / var(--nx-fxs,1)) ease-in-out infinite alternate}
+@keyframes nxAurora{0%{transform:translate3d(-4%,0,0) skewX(-6deg) scaleY(1)}50%{transform:translate3d(3%,-3%,0) skewX(5deg) scaleY(1.15)}100%{transform:translate3d(6%,2%,0) skewX(-3deg) scaleY(.95)}}
+html[data-nx-fx=flow] .nx-bg::before{inset:-25%;background:radial-gradient(30% 30% at 25% 30%,rgb(var(--nx-accc) / .42),transparent 70%),radial-gradient(28% 28% at 75% 40%,rgb(var(--nx-acc2c) / .38),transparent 70%),radial-gradient(32% 32% at 45% 80%,rgb(var(--nx-accc) / .3),transparent 70%);filter:blur(40px)}
+html[data-nx-fx=flow]:is([data-nx-motion=full],[data-nx-motion=subtle]) .nx-bg::before{animation:nxFlow calc(34s / var(--nx-fxs,1)) ease-in-out infinite alternate}
+@keyframes nxFlow{33%{transform:translate3d(6%,-4%,0) rotate(25deg)}66%{transform:translate3d(-5%,5%,0) rotate(-20deg)}100%{transform:translate3d(3%,2%,0) rotate(40deg)}}
+html[data-nx-fx=hue]:is([data-nx-motion=full],[data-nx-motion=subtle]) .nx-bg b{animation:nxHue calc(40s / var(--nx-fxs,1)) linear infinite}
+@keyframes nxHue{to{filter:hue-rotate(360deg)}}
+html[data-nx-motion=subtle] .nx-bg::before{animation-duration:calc(60s / var(--nx-fxs,1))!important}
+html[data-nx-perf=on] .nx-bg::before,html[data-nx-perf=on] .nx-bg .nx-fxc{display:none}
+html[data-nx-perf=on]{--nx-cardblur:none}
+html[data-nx-perf=on] .nx-bg i{filter:none}
+/* ── Corners, edges, lettering ── */
+html[data-nx-edge=glow] :is(.nxa-card,.glass-card,.glass-panel){box-shadow:var(--nx-cardshadow),0 0 0 1px rgb(var(--nx-accc) / .12),0 10px 40px -18px rgb(var(--nx-accc) / .45)}
+html[data-nx-edge=neon] :is(.nxa-card,.glass-card,.glass-panel){border-color:rgb(var(--nx-accc) / .55)!important;box-shadow:0 0 0 1px rgb(var(--nx-accc) / .25),0 0 22px -4px rgb(var(--nx-accc) / .55),inset 0 0 18px -10px rgb(var(--nx-acc2c) / .6)}
+html[data-nx-edge=gold] :is(.nxa-card,.glass-card,.glass-panel){border-color:rgb(var(--nx-accc) / .5)!important;box-shadow:inset 0 1px 0 rgb(var(--nx-accc) / .35),var(--nx-cardshadow)}
+html[data-nx-edge=hairline] :is(.nxa-card,.glass-card,.glass-panel){border-color:rgb(var(--nx-w) / .12)}
+html[data-nx-edge=pixel] :is(.nxa-card,.glass-card,.glass-panel){border-radius:0!important;border:0!important;box-shadow:0 -3px 0 0 rgb(var(--nx-accc) / .5),0 3px 0 0 rgb(var(--nx-accc) / .5),-3px 0 0 0 rgb(var(--nx-accc) / .5),3px 0 0 0 rgb(var(--nx-accc) / .5)}
+html[data-nx-edge=rgb] :is(.nxa-card,.glass-card,.glass-panel){border:1px solid transparent!important;background:linear-gradient(var(--nx-card),var(--nx-card)) padding-box,linear-gradient(var(--nx-ang,120deg),#ff5f6d,#ffc371,#47cacc,#8a5cff,#ff5f6d) border-box!important}
+html[data-nx-edge=rgb][data-nx-motion=full] :is(.nxa-card,.glass-card,.glass-panel):hover{animation:nxSpin 3s linear infinite}
+@property --nx-ang{syntax:"<angle>";inherits:false;initial-value:120deg}
+@keyframes nxSpin{to{--nx-ang:480deg}}
+html[data-nx-font=gaming] :is(.nexus-top-bar h1,.nexus-content-area h1,.nexus-content-area h2,.nxa h2,.nxa h3,.hm-hero h1,.gh-hero h1){text-transform:uppercase;letter-spacing:.04em!important}
+html[data-nx-font=compact]{--nx-tscale-c:.94}
+html[data-nx-font=compact] body{letter-spacing:-.006em}
+html[data-nx-font=compact] .nxa{font-size:.94em}
+html[data-nx-font=classic] :is(.nexus-content-area h1,.nexus-content-area h2,.nxa h1,.nxa h2){font-weight:500!important;letter-spacing:-.01em}
+/* ── Motion: one system for every page ── */
+:root{--nx-ease:cubic-bezier(.2,.7,.2,1);--nx-fast:160ms;--nx-med:260ms}
+.nexus-content-area.nx-enter>*{animation:nxIn var(--nx-med) var(--nx-ease) both}
+.nxa-page>*{animation:nxIn var(--nx-med) var(--nx-ease) both}
+.nxa-page>*:nth-child(2){animation-delay:40ms}.nxa-page>*:nth-child(3){animation-delay:80ms}.nxa-page>*:nth-child(4){animation-delay:120ms}.nxa-page>*:nth-child(5){animation-delay:160ms}.nxa-page>*:nth-child(n+6){animation-delay:190ms}
+@keyframes nxIn{from{opacity:0;transform:translate3d(0,10px,0)}to{opacity:1;transform:none}}
+html[data-nx-motion=minimal] :is(.nexus-content-area.nx-enter>*,.nxa-page>*){animation-name:nxFade}
+@keyframes nxFade{from{opacity:0}to{opacity:1}}
+:is(.nxa-btn,.nx-trybar button,.ts-opts button){transition:transform var(--nx-fast) var(--nx-ease),background-color var(--nx-fast),border-color var(--nx-fast),box-shadow var(--nx-fast),filter var(--nx-fast)}
+.nxa-btn:active:not(:disabled){transform:scale(.97)}
+.nxa-btn.primary:hover:not(:disabled){box-shadow:0 6px 22px -8px var(--nx-fill)}
+:is(.nxa-btn,.ts-opts button,button,a,[role=button]):focus-visible{outline:2px solid var(--nx-acc2)!important;outline-offset:2px}
+:is(.nxa-card.hm-go,.gh-game,.nxs-card,.gh-sys>button,.flex-none.group){transition:transform var(--nx-med) var(--nx-ease),box-shadow var(--nx-med) var(--nx-ease)}
+@media(hover:hover){:is(.nxa-card.hm-go,.gh-sys>button):hover{transform:translateY(-2px);box-shadow:0 14px 34px -16px rgb(var(--nx-accc) / .55)}
+:is(.gh-game,.nxs-card):hover{transform:translateY(-4px)}
+:is(.gh-game,.nxs-card):hover img{transform:scale(1.04)}}
+:is(.gh-game,.nxs-card) img{transition:transform .45s var(--nx-ease)}
+.nexus-sidebar-desktop nav button[data-gpnav]{transition:color var(--nx-fast),background-color var(--nx-fast)}
+.nexus-sidebar-desktop nav button[data-gpnav]>.absolute.inset-0{transition:opacity var(--nx-med) var(--nx-ease),transform var(--nx-med) var(--nx-ease)}
+.nexus-sidebar-desktop nav button[data-gpnav].text-white::before{content:"";position:absolute;left:0;top:22%;bottom:22%;width:3px;border-radius:3px;background:linear-gradient(var(--nx-acc),var(--nx-acc2));animation:nxBar var(--nx-med) var(--nx-ease)}
+@keyframes nxBar{from{transform:scaleY(0)}}
+.nexus-sidebar-desktop nav button[data-gpnav]:hover>svg{transform:translateX(1px) scale(1.06)}
+.nexus-sidebar-desktop nav button[data-gpnav]>svg{transition:transform var(--nx-fast) var(--nx-ease)}
+html[data-nx-motion=minimal] :is(.nx-bg b,.nx-bg::before){animation:none!important}
+html[data-nx-motion=minimal] :is(.gh-game,.nxs-card,.nxa-card.hm-go,.gh-sys>button):hover,html[data-nx-motion=minimal] :is(.gh-game,.nxs-card):hover img{transform:none!important}
+/* ── Images: a soft shimmer while loading, a fade when ready ── */
+img.nx-loading{background:linear-gradient(100deg,rgb(var(--nx-w) / .05) 30%,rgb(var(--nx-w) / .11) 50%,rgb(var(--nx-w) / .05) 70%) 0 0/300% 100%;animation:nxShim 1.4s linear infinite}
+@keyframes nxShim{to{background-position:-300% 0}}
+img.nx-ready{animation:nxFade .35s ease both}
+img.nx-fallback{object-fit:cover}
