@@ -129,6 +129,8 @@ const RULES: Rule[] = [
   ["*", /^\/api\/arr\/(config|install-webhook|release-policy|sources\/sync|approve|reject|remove|retry-wanted)/, "admin"],
   ["*", /^\/api\/torrent\/(config|test|action|set-location|drives)/, "admin"],
   ["*", /^\/api\/media\/(scan|scan-pc-videos|organize|rename-series|enrich|subtitles\/auto-fetch-all)/, "admin"],
+  // Re-encoding the host's films: CPU for hours and files rewritten (had no rule, 2026-12-11).
+  ["*", /^\/api\/media\/compress(\/|$)/, "admin"],
   // art/fetch-batch is not here: every client asks for it on load, so it answers "nothing to do" to non-admins itself.
   ["*", /^\/api\/art\/(sync-folder|sync-retroarch-thumbnails|scan-launchbox-images)/, "admin"],
   ["MUT", /^\/api\/games\/[^/]+\/fetch-art$/, "admin"],

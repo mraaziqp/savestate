@@ -27,6 +27,7 @@ import { foldersFromEnv, freeBytes, pickFolder } from "./server/storage-places.t
 import { registerWatch } from "./server/watch.ts";
 import { neoGeoSet, zipStem } from "./server/neogeo-sets.ts";
 import { createAccess } from "./server/access.ts";
+import { createPathAlias } from "./server/path-alias.ts";
 import { createTiers } from "./server/tiers.ts";
 import { createPlanLimits } from "./server/planlimits.ts";
 import { createHotCache } from "./server/hotcache.ts";
@@ -6325,6 +6326,23 @@ async function startServer() {
 
   // Roles, library grants and plan gates, for every route (server/access.ts).
   app.use(access.guard);
+
+  // Host paths stay on the host (server/path-alias.ts): members get aliases in
+  // every JSON answer, and aliases sent back are expanded before any route.
+  // The account's real profile folder too: USERPROFILE can point elsewhere (test hosts).
+  const realProfile = (() => { try { return path.join(path.parse(os.homedir()).root, "Users", os.userInfo().username); } catch { return ""; } })();
+  const pathAlias = createPathAlias(() => [mediaRoot, ...MEDIA_DRIVE_ROOTS, os.homedir(), realProfile]);
+  app.use("/api", async (req, res, next) => {
+    pathAlias.expandInPlace(req.query);
+    pathAlias.expandInPlace(req.body);
+    let admin = false;
+    try { admin = !!(await access.callerOf(req)).admin; } catch { /* treated as a member */ }
+    if (!admin) {
+      const send = res.json.bind(res);
+      res.json = ((body: unknown) => send(pathAlias.hideAll(body))) as typeof res.json;
+    }
+    next();
+  });
   tiers.register(app);
 
   // Screens at once and which games download, per plan (server/planlimits.ts).
