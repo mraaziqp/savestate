@@ -3352,12 +3352,91 @@ async function findRomAnywhere(cfg, gameId, title, platform, relativePath) {
       if (same && await usable(same.path)) return same.path;
     }
   }
-  // 3. By title.
+  // 3. By title, among files this console can play: a title match alone
+  //    took a Neo Geo "ngtetris.zip" for a Mega Drive Tetris (2026-12-11).
+  const fits = await fitsPlatform(platform);
   for (const root of roots) {
-    const found = findInIndex(getRomIndex(root), gameId, normalizedTitle);
-    if (found && await usable(found)) return found;
+    const found = findInIndex(getRomIndex(root).filter((e) => fits.quick(e.path)), gameId, normalizedTitle);
+    if (found && await fits.check(found) && await usable(found)) return found;
   }
   return null;
+}
+
+// Whether a file found by title can be this console's game: its extension is
+// one the console's cores accept; a .zip must hold such a file (read from the
+// zip's own list, nothing unpacked) unless the zip is the game (arcade, Neo
+// Geo); a .7z must sit in a folder named for the console.
+const PLATFORM_WORDS = {
+  snes: /snes|super ?nintendo|super ?famicom|sfc/i, nes: /\bnes\b|famicom|nintendo entertainment/i,
+  genesis: /genesis|mega ?drive|\bmd\b|sega/i, megadrive: /genesis|mega ?drive|\bmd\b|sega/i,
+  mastersystem: /master ?system|\bsms\b|sega/i, gamegear: /game ?gear|\bgg\b/i, segacd: /sega ?cd|mega ?cd/i,
+  gb: /game ?boy|\bgb\b/i, gbc: /game ?boy|\bgbc\b/i, gba: /game ?boy ?advance|\bgba\b/i, n64: /n64|nintendo ?64/i,
+};
+// Extensions several consoles share: such a file in a folder named for another
+// console belongs to that one ("Atari 2600/Tetris 2600.bin" isn't a Mega Drive game).
+const SHARED_EXT = new Set(['.bin', '.iso', '.cue', '.chd', '.img']);
+const CONSOLE_WORDS = {
+  atari2600: /atari|2600/i, atari7800: /atari|7800/i, ps1: /playstation|psx|\bps1\b/i, ps2: /\bps2\b|playstation ?2/i,
+  psp: /\bpsp\b/i, saturn: /saturn/i, dreamcast: /dreamcast/i, segacd: /sega ?cd|mega ?cd/i, sega32x: /32x/i,
+  pce: /pc ?engine|turbo ?grafx/i, neogeo: /neo ?geo/i, gamecube: /gamecube|\bgc\b/i, wii: /\bwii\b/i,
+  n64: /n64|nintendo ?64/i, mastersystem: /master ?system/i, genesis: /genesis|mega ?drive/i, snes: /snes|super ?nintendo/i,
+  gb: /game ?boy/i, nds: /\bnds\b|nintendo ?ds/i, '3ds': /3ds/i, xbox: /xbox/i, '3do': /3do/i, jaguar: /jaguar/i,
+};
+const SAME_CONSOLE = { genesis: ['genesis', 'megadrive', 'segacd', 'sega32x'], megadrive: ['genesis', 'megadrive', 'segacd', 'sega32x'], segacd: ['segacd', 'genesis'],
+  mastersystem: ['mastersystem'], gamegear: ['mastersystem'], gb: ['gb'], gbc: ['gb'], gba: ['gb'], ps1: ['ps1'], ps2: ['ps2', 'ps1'], atari7800: ['atari7800', 'atari2600'] };
+function otherConsoleFolder(key, p) {
+  const dir = path.dirname(p);
+  const own = new Set([key, ...(SAME_CONSOLE[key] || [])]);
+  if (PLATFORM_WORDS[key]?.test(dir) || CONSOLE_WORDS[key]?.test(dir)) return false;
+  return Object.entries(CONSOLE_WORDS).some(([k, re]) => !own.has(k) && re.test(dir));
+}
+async function fitsPlatform(platform) {
+  const key = String(platform || '').toLowerCase();
+  const exts = new Set([...(CORE_VALID_EXT[PLATFORM_CORES[key]] || []), ...(CORE_VALID_EXT[engineCoreFor(key)] || [])]);
+  const zipIsGame = exts.has('.zip');
+  const words = PLATFORM_WORDS[key];
+  const extOf = (p) => path.extname(p).toLowerCase();
+  // Without a list for this console, nothing is filtered (as before).
+  if (!exts.size) return { quick: () => true, check: async () => true };
+  return {
+    quick: (p) => {
+      const x = extOf(p);
+      if (SHARED_EXT.has(x) && otherConsoleFolder(key, p)) return false;
+      return exts.has(x) || x === '.zip' || (x === '.7z' && !!words && words.test(p));
+    },
+    check: async (p) => {
+      const x = extOf(p);
+      if (exts.has(x) || x !== '.zip' || zipIsGame) return x !== '.7z' || !!words;
+      const names = await zipNames(p);
+      return names ? names.some((n) => exts.has(path.extname(n).toLowerCase())) : !!(words && words.test(p));
+    },
+  };
+}
+// The file names in a zip, from its central directory (the last 64 KB plus the
+// directory itself); null when it can't be read.
+async function zipNames(file) {
+  let fh;
+  try {
+    fh = await fsp.open(file, 'r');
+    const { size } = await fh.stat();
+    const tailLen = Math.min(size, 65557);
+    const tail = Buffer.alloc(tailLen);
+    await fh.read(tail, 0, tailLen, size - tailLen);
+    const at = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    if (at < 0) return null;
+    const count = tail.readUInt16LE(at + 10), dirSize = tail.readUInt32LE(at + 12), dirAt = tail.readUInt32LE(at + 16);
+    if (dirSize > 16 * 1024 * 1024 || dirAt + dirSize > size) return null;
+    const dir = Buffer.alloc(dirSize);
+    await fh.read(dir, 0, dirSize, dirAt);
+    const names = [];
+    for (let i = 0, o = 0; i < count && o + 46 <= dir.length; i++) {
+      if (dir.readUInt32LE(o) !== 0x02014b50) break;
+      const n = dir.readUInt16LE(o + 28), m = dir.readUInt16LE(o + 30), k = dir.readUInt16LE(o + 32);
+      names.push(dir.toString('utf8', o + 46, o + 46 + n));
+      o += 46 + n + m + k;
+    }
+    return names;
+  } catch { return null; } finally { await fh?.close().catch(() => {}); }
 }
 
 // Mirrors server.ts's spawnAndVerify (the host-launch path) — this client-side
@@ -3599,6 +3678,9 @@ const CORE_VALID_EXT = {
   mgba:              ['.gba', '.gb', '.gbc', '.sgb'],
   mupen64plus_next:  ['.n64', '.v64', '.z64', '.bin', '.u1'],
   genesis_plus_gx:   ['.mdx', '.md', '.smd', '.gen', '.bin', '.sms', '.gg', '.sg', '.cue', '.iso', '.chd'],
+  bsnes:             ['.sfc', '.smc', '.bs', '.gb', '.gbc'],
+  clownmdemu:        ['.bin', '.md', '.gen', '.cue', '.iso', '.chd'],
+  smsplus:           ['.sms', '.gg', '.sg', '.bin', '.rom'],
   picodrive:         ['.32x', '.smd', '.bin', '.md', '.iso', '.cue', '.chd'],
   mednafen_pce:      ['.pce', '.sgx', '.cue', '.ccd', '.chd'],
   mednafen_wswan:    ['.ws', '.wsc', '.pc2'],
