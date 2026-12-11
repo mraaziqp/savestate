@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <!--nx-look--><script>try{var l=JSON.parse(localStorage.getItem("nx_look")||"null"),t=localStorage.getItem("nexus_token");if(l&&l.css&&t){var p=JSON.parse(atob(t.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));if(l.who===(p.userId||"host")+":"+(p.profileId||"")){var h=document.documentElement;h.style.cssText=l.css;for(var k in l.attrs)h.setAttribute(k,l.attrs[k])}}}catch(e){}</script>
+    <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/sora.woff2" as="font" type="font/woff2" crossorigin><!--/nx-look-->
     <meta charset="UTF-8" />
     <!-- viewport-fit=cover is essential for iPhone notch/Dynamic Island safe areas -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, minimum-scale=1.0, maximum-scale=1.0" />
@@ -23,8 +25,8 @@
 
     <!-- Android / Chrome -->
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#050505" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#050505" />
+    <meta name="theme-color" content="#0e1232" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0e1232" />
 
     <!-- Samsung Internet -->
     <meta name="msapplication-TileColor" content="#050505" />
@@ -55,8 +57,8 @@
         box-sizing: border-box;
       }
       html, body, #root {
-        background: #050505;
-        color: #ffffff;
+        background: var(--nx-bg, #0e1232);
+        color: rgb(var(--nx-w, 255 255 255));
         margin: 0;
         padding: 0;
         width: 100%;
@@ -68,7 +70,7 @@
         overscroll-behavior-y: contain;
       }
       body {
-        background-color: #050505;
+        background-color: var(--nx-bg, #0e1232);
         padding-top: max(env(safe-area-inset-top, 0px), var(--tv-pad-top, 0px));
         padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--tv-pad-bottom, 0px));
         padding-left: max(env(safe-area-inset-left, 0px), var(--tv-pad-side, 0px));
@@ -81,7 +83,7 @@
          at the end of <body>. A media query ("wide, no mouse") also caught
          tablets in landscape and touch-screen laptops, which got a black frame. */
       :focus-visible {
-        outline: 3px solid #00f0ff !important;
+        outline: 3px solid var(--nx-acc2, #4fd3f2) !important;
         outline-offset: 4px !important;
         scroll-margin: 50px !important;
         transition: transform 0.15s ease-out, outline 0.15s ease-out;
@@ -95,14 +97,14 @@
         border-radius: 4px;
       }
     </style>
-    <script type="module" crossorigin src="/assets/NexusBoot-r227.js"></script>
-    <script type="module" crossorigin src="/assets/index-CKnFRVZB-r227.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-CfSZB2vO-r227.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-icons-Btsoypng-r227.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-react-C_B4NnYc-r227.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-motion-Cv7i68yK-r227.js">
-    <link rel="modulepreload" crossorigin href="/assets/proxy-BC7yw7QF-r227.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-1ZNanW1_-r227.css">
+    <script type="module" crossorigin src="/assets/NexusBoot-r229.js"></script>
+    <script type="module" crossorigin src="/assets/index-CKnFRVZB-r229.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-CfSZB2vO-r229.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-icons-Btsoypng-r229.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-react-C_B4NnYc-r229.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-motion-Cv7i68yK-r229.js">
+    <link rel="modulepreload" crossorigin href="/assets/proxy-BC7yw7QF-r229.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-1ZNanW1_-r229.css">
   <link rel="manifest" href="/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/registerSW.js"></script></head>
   <body>
     <div id="root"></div>
