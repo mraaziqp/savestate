@@ -1,5 +1,25 @@
 # Release history
 
+## 1.0.92 (web r229, engine 0.6.6), 2026-12-11
+
+- New look and simpler menu (Home, My Cloud, Media, Gaming, My Account, owner
+  Admin), Theme Studio, My Cloud storage, plans and billing groundwork
+  (pilot prices drafted, storage sales still off), Gaming > Systems page.
+- Games are free on every plan and can't be put behind one (some emulator
+  cores forbid paid use).
+- Windows app: SNES, Mega Drive / Sega CD and Master System / Game Gear run
+  on GPL cores (bsnes, clownmdemu, smsplus) built by SaveState.
+- Engine 0.6.6: a game widening its picture mid-frame no longer crashes the
+  engine (heap corruption in Tetris).
+- Launcher: a game found on the PC by title must belong to that console (a
+  Mega Drive Tetris opened a Neo Geo, then an Atari 2600 file).
+- Privacy: members no longer receive the host PC's file paths; the film
+  compression tools are owner-only; Switch keys and firmware owner-only.
+- Tested: Windows app upgrade and in-app play on this PC, fresh host install,
+  browser games on 10 consoles, billing/accounts/My Cloud suites, public
+  downloads match their checksums. Not tested: Linux package, Android app,
+  real phones. NAS not updated (it stopped answering on the network).
+
 ## 1.0.91 update (web r223, host package rebuilt), 2026-12-04
 
 - Fix My Library "Remove them": a download counts as safe only when every

@@ -1,20 +1,20 @@
 {
   "windows-desktop": {
-    "version": "1.0.91",
+    "version": "1.0.92",
     "result": "pass",
-    "date": "2026-12-04",
-    "what": "upgraded over 1.0.90 on Windows 10, app opens, its launcher answers with SaveState Engine"
+    "date": "2026-12-11",
+    "what": "upgraded over 1.0.91 on Windows 10; the app replaced its launcher and played SNES (bsnes), Mega Drive (clownmdemu) and Game Boy in SaveState Engine"
   },
   "windows-host": {
-    "version": "1.0.91",
+    "version": "1.0.92",
     "result": "pass",
-    "date": "2026-12-04",
-    "what": "fresh unattended install into an empty folder (Node, package and ffmpeg checked), serves r221 with 13 cores; reinstall kept its data; uninstall stopped and removed it"
+    "date": "2026-12-11",
+    "what": "fresh unattended install into an empty folder in 84 s; serves r229 with its own database and SaveState's cores"
   },
   "web": {
-    "version": "1.0.91",
+    "version": "1.0.92",
     "result": "pass",
-    "date": "2026-12-04",
-    "what": "8 screens at 7 widths (320-768 px) as a member and as the owner: nothing wider than the screen; no errors for the owner"
+    "date": "2026-12-11",
+    "what": "r229: 10 browser consoles start, play, open menus and exit on desktop; Game Boy and N64 on a phone-sized touch screen; billing, accounts and My Cloud suites pass"
   }
 }
