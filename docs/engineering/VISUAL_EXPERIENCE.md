@@ -1,6 +1,6 @@
 # Visual experience, Theme Studio and personalisation (r230, 2026-12-11)
 
-Branch `visual/studio`. **Not deployed and not pushed.** All checks ran on the isolated test host (localhost:3111) in headless Chrome. No real phone was used.
+Branch `visual/studio`. **Deployed live as web r230 and pushed on 2026-12-11** (main a5758a1). Before deploy, all checks ran on the isolated test host (localhost:3111) in headless Chrome. No real phone was used.
 
 Builds on THEMES_AND_REDESIGN.md (r229). Same engine, extended rather than replaced.
 
