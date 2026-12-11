@@ -2786,7 +2786,7 @@ dependencies = [
 
 [[package]]
 name = "savestate-desktop"
-version = "1.0.91"
+version = "1.0.92"
 dependencies = [
  "tauri",
  "tauri-build",
