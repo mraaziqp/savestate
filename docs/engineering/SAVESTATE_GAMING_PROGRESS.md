@@ -27,6 +27,8 @@ Compatibility Service, since the engine runtime itself already exists
 | 2026-12-10 | Engine fix: software frame buffer overflow (a core widening the picture mid-frame wrote past our buffer; Tetris on clownmdemu crashed the engine with heap corruption). The core now draws into its own oversized buffer (engine video.rs) | Tetris, Aladdin, Super Turrican, Alex Kidd self-tests pass |
 | 2026-12-10 | Published (owner approved): bsnes, clownmdemu, smsplus and SaveState Engine 0.6.6 | Streaming test passes on 4 games; foreign save state refused |
 | 2026-12-10 | Android (arm64) builds of bsnes, smsplus, clownmdemu (patched) into releases/cores-staging/android (`build-core.ps1 -Staging`) | Built; same system libraries as the published cores, 25 libretro exports each; not run (no phone or Android emulator here) |
+| 2026-12-11 | Full pass before deploy (test host, r229): billing 47/47, accounts and plans 43/43, My Cloud 46/46 (needs two disks with 10 GB free; C: has less), themes 320 looks, safe-to-delete, registry 352/352, browser games 10/10 desktop and phone viewport | Passed |
+| 2026-12-11 | Fixed: members received full host paths (with the PC user name) in media library, recommendations, progress, shared folders; now aliases (server/path-alias.ts). /api/media/compress had no access rule; now admin only | Tested on the test host |
 
 ## Files changed (2026-12-10)
 
@@ -49,7 +51,7 @@ scripts/test-gaming-registry.mjs (new), docs/engineering/*.
 
 ## Next exact action
 
-1. Next app release (owner approval) carries ENGINE_CORES to installed PCs. Cores and engine 0.6.6 are published (2026-12-10).
+1. Deploy r229 + server and cut app release 1.0.92 (carries ENGINE_CORES to installed PCs); waiting on the owner's explicit go-ahead. Cores and engine 0.6.6 are published (2026-12-10).
 2. Test the staged Android builds on a phone, then publish them and point the app (devices.js / registry Android entries) at them.
 3. Neo Geo / arcade on a GPL or BSD core (MAME Neo Geo subtarget; Geolith needs .neo sets the library doesn't have). Build on G: (C: has under 6 GB free). 32X stays on PicoDrive, free under option A (owner, 2026-12-10).
 4. GPL/AGPL source archives for each distributed core (clownmdemu is modified, so its patched source is required), linked from the app.
