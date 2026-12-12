@@ -774,6 +774,11 @@ shell = patch(shell, "appearance page known", '"brain","appearance",', '"storage
 shell = patch(shell, "appearance title", 'appearance:"Appearance",', 'ql={home:"Home",', 'ql={home:"Home",appearance:"Appearance",');
 shell = patch(shell, "appearance component", "NxTheme=(0,s.lazy)", "NxAccount=(0,s.lazy)(", "NxTheme=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.ThemeStudio}))),NxSide=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.SideStorage}))),NxAccount=(0,s.lazy)(");
 shell = patch(shell, "appearance drawn", 'x==="appearance"&&', 'x==="home"&&(0,e.jsx)(NxHome,{}),', 'x==="home"&&(0,e.jsx)(NxHome,{}),x==="appearance"&&(0,e.jsx)(NxTheme,{}),');
+// Get the app as a page in My Account (2026-12-12): the old side-menu button went with the new menu.
+shell = patch(shell, "getapp page known", '"appearance","getapp",', '"brain","appearance",', '"brain","appearance","getapp",');
+shell = patch(shell, "getapp component", "NxGetApp=(0,s.lazy)", "NxAccount=(0,s.lazy)(", "NxGetApp=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.GetApp}))),NxAccount=(0,s.lazy)(");
+shell = patch(shell, "getapp drawn", 'x==="getapp"&&', 'x==="appearance"&&(0,e.jsx)(NxTheme,{}),', 'x==="appearance"&&(0,e.jsx)(NxTheme,{}),x==="getapp"&&(0,e.jsx)(NxGetApp,{}),');
+shell = patch(shell, "profile not boxed in", 'x==="profile"&&(0,e.jsxs)("div",{className:"w-full mx-auto space-y-6"', 'x==="profile"&&(0,e.jsxs)("div",{className:"w-full max-w-2xl mx-auto space-y-6"', 'x==="profile"&&(0,e.jsxs)("div",{className:"w-full mx-auto space-y-6"');
 shell = patch(shell, "themed background", 'className:"nx-bg"', /style:\{background:"#06061A"\},children:\[\(0,e\.jsx\)\("div",\{className:"absolute inset-0 pointer-events-none",style:\{background:"radial-gradient\(ellipse 110%.{0,2200}?rgba\(0,0,0,0\.55\) 100%\)"\}\}\),/,
   'children:[(0,e.jsxs)("div",{className:"nx-bg","aria-hidden":!0,children:[(0,e.jsx)("i",{}),(0,e.jsx)("b",{})]}),');
 // The side menu's foot shows how full My Cloud is; Get the App is in My Account.
@@ -964,6 +969,19 @@ for (const chunk of ["MediaHub-", "WatchParty-"]) {
     '"relative overflow-hidden rounded-xl shadow-2xl aspect-[2/3]"',
     '"nx-book relative overflow-hidden rounded-xl shadow-2xl aspect-[2/3]"');
   if (cx !== before) writeFileSync(file, cx);
+}
+
+// 3k. Profile (2026-12-12): a fixed 896 px column with acres of empty space on
+//     a wide screen, and "Edit Profile" broke over two lines. Full width up to
+//     the same 1152 px as other pages; buttons keep their label on one line.
+{
+  const file = path.join(assets, find("ProfileManager-"));
+  let pm = readFileSync(file, "utf8");
+  const before = pm;
+  pm = patch(pm, "profile width", '"w-full max-w-6xl mx-auto space-y-6', '"max-w-4xl mx-auto space-y-6', '"w-full max-w-6xl mx-auto space-y-6');
+  pm = pm.split("flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4").join("flex-1 sm:flex-initial flex items-center justify-center gap-2 whitespace-nowrap px-4")
+    .split("whitespace-nowrap whitespace-nowrap").join("whitespace-nowrap");
+  if (pm !== before) writeFileSync(file, pm);
 }
 
 // 3j. Big Picture (Console Vault): opened filtered to the first console

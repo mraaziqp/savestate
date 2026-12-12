@@ -4,7 +4,7 @@ import { useStyles, api, Icon, goTab, money, when } from "./lib.jsx";
 import { useEntitlements } from "./TabGate.jsx";
 import { StorageMeter, usePbStyles } from "./PhoneBackup.jsx";
 
-const LINKS = [["appearance", "star", "Appearance", "Themes, colours and wallpaper"], ["info", "down", "Get the app", "For your phone or computer"], ["friends", "users", "Friends", "People you watch and play with"],
+const LINKS = [["appearance", "star", "Appearance", "Themes, colours and wallpaper"], ["getapp", "down", "Get the app", "For your phone or computer"], ["friends", "users", "Friends", "People you watch and play with"],
   ["pair-remote", "chip", "Phone as a remote", "Control this screen from your phone"],
   ["receipts", "refresh", "Activity", "Your uploads and downloads"], ["ai", "star", "Ask SaveState AI", "Find something to watch or play"]];
 const STATUS = { complete: "Paid", paid: "Paid", failed: "Failed", cancelled: "Cancelled" };

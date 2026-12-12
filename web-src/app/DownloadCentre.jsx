@@ -79,7 +79,7 @@ function Item({ it }) {
   );
 }
 
-export function DownloadCentre({ onClose }) {
+export function DownloadCentre({ onClose, inline = false }) {
   useStyles();
   const [m, setM] = useState(null);
   const [err, setErr] = useState("");
@@ -95,10 +95,8 @@ export function DownloadCentre({ onClose }) {
   }, [onClose]);
   const items = (m?.items ?? []).filter((it) => GUIDE[pick]?.items.includes(it.id));
 
-  return (
-    <div role="dialog" aria-modal="true" aria-label="Get the app" onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}
-      style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(0,0,0,.6)", display: "grid", placeItems: "center", padding: "max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom))", overflowY: "auto" }}>
-      <div className="nxa nxa-card" style={{ width: "min(680px, 100%)", maxHeight: "100%", overflowY: "auto", margin: 0 }}>
+  const card = (
+      <div className="nxa nxa-card" style={inline ? { width: "100%", maxWidth: 760, margin: 0 } : { width: "min(680px, 100%)", maxHeight: "100%", overflowY: "auto", margin: 0 }}>
         <div className="nxa-card-head">
           <div><h3>Get SaveState</h3>
             <p className="nxa-sub" style={{ margin: 0 }}>{m ? `Release ${m.version}` : "Loading the latest release…"}{detected ? ` · we think you're on ${GUIDE[detected === "mac" ? "web" : detected]?.label ?? "a computer"}` : ""}</p></div>
@@ -115,6 +113,17 @@ export function DownloadCentre({ onClose }) {
         {m && <div style={{ display: "grid", gap: 10 }}>{items.map((it) => <Item key={it.id} it={it} />)}</div>}
         {m && pick === "ios" && <p className="nxa-faint" style={{ fontSize: 12, marginTop: 10 }}>There is no App Store app. SaveState runs in Safari and can sit on your Home Screen like an app.</p>}
       </div>
+  );
+  if (inline) return card;
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Get the app" onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}
+      style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(0,0,0,.6)", display: "grid", placeItems: "center", padding: "max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom))", overflowY: "auto" }}>
+      {card}
     </div>
   );
+}
+
+/** The same downloads as a page in My Account. */
+export function GetApp() {
+  return <div className="nxa nxa-page"><DownloadCentre inline /></div>;
 }

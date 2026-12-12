@@ -41,6 +41,7 @@ export const SECTIONS = {
     { id: "plans", label: "Plan" },
     { id: "profile", label: "Profile" },
     { id: "household", label: "Family profiles" },
+    { id: "getapp", label: "Get the app" },
     { id: "help", label: "Help" },
   ] },
   admin: { label: "Admin", need: "admin", tabs: [{ id: "admin", label: "Admin" }] },

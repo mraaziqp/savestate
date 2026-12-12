@@ -8820,6 +8820,26 @@ async function startServer() {
     setTimeout(() => { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }, 2000);
   }
 
+  // "Recently played" for games that start outside this server's own emulator
+  // (the desktop app, another PC, the browser player): those never reached
+  // recordGameSession, so profiles and Home showed nothing. Marks last_played
+  // once per person and game every 10 minutes; playtime is left to the session.
+  const playedMarks = new Map<string, number>();
+  function notePlayed(userId: unknown, gameId: string) {
+    const uid = typeof userId === "string" ? userId : "";
+    if (!/^[0-9a-f-]{36}$/i.test(uid) || !gameId || !dbConnected || !pool) return;
+    const k = `${uid}|${gameId}`;
+    if (Date.now() - (playedMarks.get(k) ?? 0) < 10 * 60_000) return;
+    playedMarks.set(k, Date.now());
+    if (playedMarks.size > 5000) playedMarks.clear();
+    pool.query(
+      `INSERT INTO user_game_progress (user_id, game_id, playtime_seconds, last_played)
+       VALUES ($1::uuid, $2, 0, NOW())
+       ON CONFLICT (user_id, game_id) DO UPDATE SET last_played = NOW(), updated_at = NOW()`,
+      [uid, gameId]
+    ).catch(() => {});
+  }
+
   function recordGameSession(game_id: string, session: RunningSession) {
     const durationSeconds = Math.max(1, Math.floor((Date.now() - session.startedAt) / 1000));
     const durationMinutes = Math.ceil(durationSeconds / 60);
@@ -8982,6 +9002,7 @@ async function startServer() {
     }
     if (!game) game = mem.games.find((g) => g.id === game_id) as any ?? null;
     if (!game) return res.status(404).json({ error: "Game not found" });
+    notePlayed((req as any).authPayload?.userId, game_id);
 
     const normalizedPlatform = inferPlatformFromRecord(game.platform, game.relative_path ?? game.relativePath, game.title);
     if (normalizedPlatform !== (game.platform ?? "unknown")) {
@@ -17537,6 +17558,33 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
     }
   });
 
+  // The profile's History tab: games played, things watched and account events,
+  // newest first. The page always asked for this; the route was never written.
+  // Names only: no addresses, devices or file paths.
+  app.get("/api/profiles/:userId/activity-log", async (req, res) => {
+    const { userId } = req.params;
+    if (!requireSelfProfileAccess(req, res)) return;
+    if (userId === "host" || !/^[0-9a-f-]{36}$/i.test(userId)) return res.json({ log: [] });
+    if (!dbConnected || !pool) return res.status(503).json({ error: "Database not connected" });
+    const tidyName = (v: unknown) => String(v ?? "").replace(/\.(mkv|mp4|avi|m4v|webm|mov)$/i, "").replace(/[._]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+    const safe = async (q: string) => { try { return (await pool!.query(q, [userId])).rows; } catch { return []; } };
+    const [games, watched, events] = await Promise.all([
+      safe(`SELECT g.title, ugp.last_played AS at FROM user_game_progress ugp JOIN games g ON g.id = ugp.game_id
+            WHERE ugp.user_id = $1 AND ugp.last_played IS NOT NULL ORDER BY ugp.last_played DESC LIMIT 25`),
+      safe(`SELECT title, updated_at AS at FROM media_watch_progress WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 25`),
+      safe(`SELECT event_type, target_name, created_at AS at FROM activity_logs
+            WHERE user_id = $1 AND event_type NOT LIKE 'api\\_%' ORDER BY created_at DESC LIMIT 25`),
+    ]);
+    const when = (v: unknown) => { const n = typeof v === "number" || /^\d+$/.test(String(v)) ? Number(v) : Date.parse(String(v)); return Number.isFinite(n) ? n : 0; };
+    const log = [
+      ...games.map((r: any) => ({ action: "played", detail: r.title ?? "", at: when(r.at) })),
+      ...watched.map((r: any) => ({ action: "watched", detail: tidyName(r.title), at: when(r.at) })),
+      ...events.map((r: any) => ({ action: ({ auth_login: "signed in", auth_logout: "signed out", auth_register: "joined", rom_download: "downloaded" } as Record<string, string>)[String(r.event_type)] ?? String(r.event_type ?? "activity"), detail: r.target_name ? tidyName(r.target_name) : "", at: when(r.at) })),
+    ].filter((x) => x.at > 0).sort((a, b) => b.at - a.at).slice(0, 50)
+      .map((x) => ({ action: x.action, detail: x.detail, created_at: new Date(x.at).toISOString() }));
+    res.json({ log });
+  });
+
   app.get("/api/profiles/:userId/dashboard", async (req, res) => {
     const { userId } = req.params;
     if (!requireSelfProfileAccess(req, res)) return;
@@ -21711,6 +21759,7 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
     if (!resolvedRom.absolutePath) {
       return res.status(404).json({ error: "ROM file not found on host storage" });
     }
+    notePlayed((req as any).authPayload?.userId, id);
     const inc = incompleteFiles.get(resolvedRom.absolutePath);
     if (inc) {
       return res.status(409).json({
