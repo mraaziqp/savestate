@@ -139,14 +139,14 @@ select.nxa-input option{background:var(--nx-surf);color:rgb(var(--nx-w))}
 .hm-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:calc(var(--nx-gap)*1.4)}
 .hm-show{position:relative;max-height:290px;display:grid;place-items:center;width:100%;aspect-ratio:21/10;border:0;padding:0;border-radius:var(--nx-r);overflow:hidden;background:var(--nx-surf);text-align:left}
 .hm-show>svg{align-self:start;margin-top:min(13%,60px);opacity:.7}
-.hm-show>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.hm-show>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.hm-show>img.hm-blur{filter:blur(22px) saturate(1.2) brightness(.85);transform:scale(1.15)}.hm-show>img.hm-poster{inset:14px auto 14px 14px;width:auto;height:calc(100% - 28px);aspect-ratio:2/3;border-radius:calc(var(--nx-r)*.6);box-shadow:0 10px 30px rgb(0 0 0 / .45)}.hm-show:has(.hm-poster){container-type:size}.hm-show:has(.hm-poster) .hm-cap{padding-left:calc((100cqh - 28px)*2/3 + 30px);background:linear-gradient(90deg,transparent,rgb(6 7 18 / .5) 40%,rgb(6 7 18 / .75)),linear-gradient(0deg,rgb(6 7 18 / .85),transparent);inset:0;align-content:end}
 .hm-cap{position:absolute;inset:auto 0 0;padding:56px 20px 18px;background:linear-gradient(0deg,rgb(6 7 18 / .92),rgb(6 7 18 / .6) 55%,transparent);display:grid;gap:3px}
 .hm-cap b{font-family:var(--nx-display);font-size:20px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hm-cap i,.hm-cap u{display:block;height:5px;border-radius:5px}.hm-cap i{background:rgb(255 255 255 / .28);margin-top:8px}.hm-cap u{background:#fff}
-.hm-more{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
-.hm-more button{border:0;background:none;padding:0;text-align:left;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm-more{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,140px));gap:12px;margin-top:12px}
+.hm-more button{display:block;align-self:start;border:0;background:none;padding:0;text-align:left;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hm-more span,.hm-games button>span:first-child{display:grid;place-items:center;overflow:hidden;border-radius:calc(var(--nx-r)*.6);background:var(--nx-surf)}
-.hm-more span{aspect-ratio:16/10;margin-bottom:6px}.hm-more img,.hm-games img{width:100%;height:100%;object-fit:cover}
+.hm-more span{aspect-ratio:2/3;margin-bottom:6px}.hm-more small{display:block;font-size:12px}.hm-more img,.hm-games img{width:100%;height:100%;object-fit:cover}
 .hm-games{display:grid;gap:12px}.hm-games button{display:flex;align-items:center;gap:16px;border:0;background:none;padding:0;text-align:left;border-radius:calc(var(--nx-r)*.6)}
 .hm-games button>span:first-child{width:112px;height:84px;flex:none}.hm-games b,.hm-go b{display:block;font-weight:600;font-size:16px}
 .hm-pics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
@@ -154,7 +154,7 @@ select.nxa-input option{background:var(--nx-surf);color:rgb(var(--nx-w))}
 .hm-go{display:flex;align-items:center;gap:18px;text-align:left;min-height:96px}.hm-go>span{flex:1}.hm-go>svg:first-child{color:var(--acc)}
 .hm-side{display:none;width:100%;text-align:left;border:0;background:rgb(var(--nx-w) / .06);border-radius:calc(var(--nx-r)*.8);padding:12px 14px}
 @media(min-width:768px){.hm-side{display:block}}
-@media(max-width:640px){.hm-art::after{background:linear-gradient(0deg,rgb(var(--nx-bgc) / .95),rgb(var(--nx-bgc) / .78) 60%,rgb(var(--nx-bgc) / .25))}.hm-acts .nxa-btn.big{flex:1 1 100%}.hm-pics{grid-template-columns:repeat(3,minmax(0,1fr))}.hm-more{display:none}}
+@media(max-width:640px){.hm-art::after{background:linear-gradient(0deg,rgb(var(--nx-bgc) / .95),rgb(var(--nx-bgc) / .78) 60%,rgb(var(--nx-bgc) / .25))}.hm-acts .nxa-btn.big{flex:1 1 100%}.hm-pics{grid-template-columns:repeat(3,minmax(0,1fr))}.hm-more{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.hm-more button{font-size:12px}}
 
 /* plans */
 .nxa-tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}

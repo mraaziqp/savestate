@@ -19,9 +19,42 @@ const Go = ({ icon, title, text, onClick }) => <button className="nxa-card hm-go
 const left = (m) => { const n = Math.max(1, Math.round((m.duration - m.currentTime) / 60)); return n < 60 ? `${n} min left` : `${Math.floor(n / 60)} h ${n % 60} min left`; };
 // "Some.Film.2017.1080p.BluRay" reads "Some Film (2017)".
 const tidy = (s) => { const x = String(s).replace(/\.(mkv|mp4|avi|m4v|webm|mov)$/i, ""); if (/\s/.test(x.trim()) && !/\b(19|20)\d\d\b.*\b\d{3,4}p\b/i.test(x)) return x; const y = x.replace(/[._]+/g, " ").match(/^(.+?)[ (\[]+((?:19|20)\d\d)\b/); return y ? `${y[1].trim()} (${y[2]})` : x.replace(/[._]+/g, " ").replace(/\b(\d{3,4}p|bluray|web-?dl|webrip|x26[45])\b.*$/i, "").trim() || x; };
-const rawName = (m) => m.title || String(m.relPath).split(/[\\/]/).pop().replace(/\.\w{2,4}$/, "").replace(/[._]+/g, " ");
-const nameOf = (m) => tidy(rawName(m));
-const still = (m) => `/api/media/thumbnail?rel=${encodeURIComponent(m.relPath)}&token=${encodeURIComponent(token())}`;
+const fileOf = (m) => String(m.relPath ?? "").split(/[\\/]/).pop().replace(/\.\w{2,4}$/, "");
+// An episode ("Adventure.Time.S01E10.Memories…") reads "Adventure Time", "S1 E10";
+// the poster search then looks for the show, not the episode.
+function parse(m) {
+  const f = fileOf(m) || String(m.title ?? "");
+  const ep = f.match(/^(.*?)[\s._-]*(?:-\s*)?S(\d{1,2})[\s._-]*E(\d{1,3})/i);
+  if (ep) {
+    const show = ep[1].replace(/[._]+/g, " ").replace(/\s*-\s*$/, "").trim() || String(m.relPath).split(/[\\/]/).slice(-3, -2)[0] || f;
+    const query = show.replace(/\s*\(?\b(19|20)\d\d\b\)?\s*$/, "").trim() || show;
+    return { key: `tv:${query.toLowerCase()}`, name: query, sub: `S${+ep[2]} E${+ep[3]}`, query, type: "tv" };
+  }
+  const name = tidy(m.title || f.replace(/[._]+/g, " "));
+  const query = name.replace(/\s*\((19|20)\d\d\)\s*$/, "").trim() || name;
+  return { key: `movie:${m.relPath}`, name, sub: "", query, type: "movie" };
+}
+// Poster lookups are shared with every card on the page and kept for the visit.
+const posters = new Map();
+function poster(query, type) {
+  const k = `${type}|${query.toLowerCase()}`;
+  if (!posters.has(k)) posters.set(k, api(`/api/media/poster?title=${encodeURIComponent(query)}&type=${type}`)
+    .then((r) => r?.results?.find((x) => x.posterUrl)?.posterUrl ?? null, () => null)
+    .then((u) => u ? `/api/media/img-proxy?url=${encodeURIComponent(u)}` : null));
+  return posters.get(k);
+}
+function usePoster(p) {
+  const [u, setU] = useState(undefined);
+  useEffect(() => { let live = true; setU(undefined); poster(p.query, p.type).then((x) => live && setU(x)); return () => { live = false; }; }, [p.query, p.type]);
+  return u;
+}
+// Waits for the lookup (a shimmer), then the poster or the designed stand-in.
+function Poster({ p, className }) {
+  const u = usePoster(p);
+  if (u === undefined) return <img alt="" className={`${className ?? ""} nx-loading`} src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" />;
+  return <Img src={u} kind="film" title={p.name} className={className} />;
+}
+const label = (p) => p.sub ? `${p.name} · ${p.sub}` : p.name;
 
 export function Home() {
   useStyles(); usePbStyles();
@@ -36,7 +69,10 @@ export function Home() {
   const name = String(me?.profile?.name || user?.display_name || user?.username || "").split("@")[0];
   const h = new Date().getHours();
   const hello = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-  const shows = (watching?.items ?? []).filter((m) => !m.ended && m.currentTime > 30 && m.duration > 0).slice(0, 5);
+  // Newest first, one card per show or film (the latest episode watched).
+  const seen = new Set();
+  const shows = (watching?.items ?? []).filter((m) => !m.ended && m.currentTime > 30 && m.duration > 0)
+    .map((m) => ({ ...m, p: parse(m) })).filter((m) => !seen.has(m.p.key) && seen.add(m.p.key)).slice(0, 5);
   const played = (dash?.recentGames ?? []).filter((g) => g.last_played).slice(0, 3);
   const days = me?.expiresAt ? Math.ceil((me.expiresAt - Date.now()) / 86400000) : null;
   const can = (key) => openTabs(key, me, window.__nxAllow).length > 0;
@@ -56,8 +92,8 @@ export function Home() {
         </div></section>
       {(top || played.length > 0) && <div className="hm-two">
         {top && <section><Head title="Continue watching" link="All media" onClick={media} />
-          <button className="hm-show nx-dark" onClick={media} aria-label={`${nameOf(top)}, ${left(top)}`}><Art src={still(top)} kind="film" title={nameOf(top)} /><span className="hm-cap nx-dark"><b>{nameOf(top)}</b><span>{left(top)}</span><i><u style={{ width: `${Math.min(100, (top.currentTime / top.duration) * 100)}%` }} /></i></span></button>
-          {others.length > 0 && <div className="hm-more">{others.map((m, i) => <button key={m.relPath ?? i} onClick={media}><span><Art src={still(m)} kind="film" title={nameOf(m)} /></span>{nameOf(m)}</button>)}</div>}</section>}
+          <button className="hm-show nx-dark" onClick={media} aria-label={`${label(top.p)}, ${left(top)}`}><Poster p={top.p} className="hm-blur" /><Poster p={top.p} className="hm-poster" /><span className="hm-cap nx-dark"><b>{top.p.name}</b><span>{top.p.sub ? `${top.p.sub} · ` : ""}{left(top)}</span><i><u style={{ width: `${Math.min(100, (top.currentTime / top.duration) * 100)}%` }} /></i></span></button>
+          {others.length > 0 && <div className="hm-more">{others.map((m) => <button key={m.p.key} onClick={media} title={label(m.p)}><span><Poster p={m.p} /></span>{m.p.name}{m.p.sub && <small className="nxa-dim"> {m.p.sub}</small>}</button>)}</div>}</section>}
         {played.length > 0 && <section><Head title="Recently played" link="All games" onClick={games} />
           <div className="hm-games">{played.map((g) => <button key={g.game_id} onClick={games}><span><Art src={`/api/art/${encodeURIComponent(g.game_id)}`} kind="game" title={g.title} system={g.platform} /></span><span><b>{g.title}</b><span className="nxa-dim">{g.platform}</span></span></button>)}</div></section>}
       </div>}
