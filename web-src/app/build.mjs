@@ -981,6 +981,9 @@ for (const chunk of ["MediaHub-", "WatchParty-"]) {
   pm = patch(pm, "profile width", '"w-full max-w-6xl mx-auto space-y-6', '"max-w-4xl mx-auto space-y-6', '"w-full max-w-6xl mx-auto space-y-6');
   pm = pm.split("flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4").join("flex-1 sm:flex-initial flex items-center justify-center gap-2 whitespace-nowrap px-4")
     .split("whitespace-nowrap whitespace-nowrap").join("whitespace-nowrap");
+  // Overview / Game saves / Devices / History ran off a phone's edge: wrap.
+  pm = patch(pm, "profile tabs wrap", '"nx-pm-tabs flex gap-2',
+    '"flex gap-2 border-b border-white/10 pb-3 overflow-x-auto scrollbar-none"', '"nx-pm-tabs flex gap-2 border-b border-white/10 pb-3 overflow-x-auto scrollbar-none"');
   if (pm !== before) writeFileSync(file, pm);
 }
 

@@ -50,13 +50,14 @@ export function AdminHub() {
   useStyles();
   return (
     <div className="nxa nxa-page" style={{ maxWidth: 1040 }}>
-      <CloudAdmin />
       {ADMIN_PAGES.map(([group, pages]) => (
         <section key={group}><h3 style={{ margin: "8px 0 10px" }}>{group}</h3>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(210px,1fr))", gap: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(150px,100%),1fr))", gap: 10 }}>
             {pages.map(([id, t, d]) => <button key={id} className="nxa-card" style={{ margin: 0, textAlign: "left", padding: 14 }} onClick={() => goTab(id)}><b style={{ display: "block" }}>{t}</b><span className="nxa-dim" style={{ fontSize: 13 }}>{d}</span></button>)}
           </div></section>
       ))}
+      {/* The tools first: on a phone this card filled the whole first screen. */}
+      <CloudAdmin />
     </div>
   );
 }

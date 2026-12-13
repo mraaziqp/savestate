@@ -122,6 +122,7 @@ select.nxa-input option{background:var(--nx-surf);color:rgb(var(--nx-w))}
 .nxa-bar button:hover{color:var(--text)}
 .nxa-bar button[aria-current]{color:var(--text);font-weight:600;border-color:var(--acc)}
 .nxa-bar :focus-visible{outline-offset:-3px!important}
+@media (max-width:640px){.nx-pm-tabs{flex-wrap:wrap;overflow:visible}.nxa-bar{flex-wrap:wrap;gap:0 20px;overflow:visible}.nxa-bar button{min-height:40px;font-size:14px}}
 
 /* home */
 .hm h1,.hm h2{font-family:var(--nx-display);font-weight:600;letter-spacing:-.02em}

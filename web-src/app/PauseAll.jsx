@@ -13,6 +13,7 @@ const CSS = `
 .nxpa-btn:disabled{opacity:.6;cursor:default}
 .nxpa-note{max-width:280px;padding:8px 12px;border-radius:12px;background:rgba(12,12,24,.92);color:rgba(255,255,255,.85);font-weight:500;box-shadow:0 6px 20px rgba(0,0,0,.35)}
 @media (min-width:1024px){.nxpa{bottom:24px}}
+@media (max-width:1023px){.nxpa{right:10px;bottom:84px}.nxpa-btn{width:40px;height:40px;padding:0;justify-content:center;font-size:0;gap:0}.nxpa-btn::before{content:"\\23F8";font-size:15px}.nxpa-btn[data-on=true]::before{content:"\\25B6"}.nxpa-note{font-size:13px}}
 `;
 const mins = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60_000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 
@@ -48,7 +49,7 @@ export function PauseAll() {
     <div className="nxpa">
       <style>{CSS}</style>
       {note && <div className="nxpa-note" role="status">{note}</div>}
-      <button className="nxpa-btn" data-on={state.paused} disabled={busy} onClick={toggle}
+      <button className="nxpa-btn" data-on={state.paused} disabled={busy} onClick={toggle} aria-label={state.paused ? "Resume background work" : "Pause all background work"}
         title={state.paused ? "Start uploads, conversions, downloads and the AI model again" : "Stop uploads, conversions, downloads, scans and the AI model so the PC is all yours"}>
         {busy ? "…" : state.paused ? `▶ Resume (paused ${mins(state.since)})` : "⏸ Pause all"}
       </button>
