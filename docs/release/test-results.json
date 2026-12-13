@@ -12,9 +12,9 @@
     "what": "fresh unattended install into an empty folder in 84 s; serves r229 with its own database and SaveState's cores"
   },
   "web": {
-    "version": "1.0.92",
+    "version": "1.0.93",
     "result": "pass",
-    "date": "2026-12-11",
-    "what": "r229: 10 browser consoles start, play, open menus and exit on desktop; Game Boy and N64 on a phone-sized touch screen; billing, accounts and My Cloud suites pass"
+    "date": "2026-12-13",
+    "what": "r235 on the test host: browser play keeps arrow keys in the game at 600 and 1280 px (reproduced the tab switch without the fix); admin tools first on phones; tab bars wrap at 360-390 px with no sideways overflow; Android app card on Home (phone only, dismissable); Pause all only on Admin on phones; member1 sees no Admin"
   }
 }

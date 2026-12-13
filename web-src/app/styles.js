@@ -122,6 +122,7 @@ select.nxa-input option{background:var(--nx-surf);color:rgb(var(--nx-w))}
 .nxa-bar button:hover{color:var(--text)}
 .nxa-bar button[aria-current]{color:var(--text);font-weight:600;border-color:var(--acc)}
 .nxa-bar :focus-visible{outline-offset:-3px!important}
+.hm-app{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.hm-app>span:nth-child(2){flex:1;min-width:200px}.hm-app b{display:block}.hm-app-acts{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 @media (max-width:640px){.nx-pm-tabs{flex-wrap:wrap;overflow:visible}.nxa-bar{flex-wrap:wrap;gap:0 20px;overflow:visible}.nxa-bar button{min-height:40px;font-size:14px}}
 
 /* home */

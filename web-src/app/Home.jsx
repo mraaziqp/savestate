@@ -56,6 +56,38 @@ function Poster({ p, className }) {
 }
 const label = (p) => p.sub ? `${p.name} · ${p.sub}` : p.name;
 
+// Android phones in the browser: the app is one tap away (2026-12-13, the
+// owner couldn't find the APK). The file and size come from the release
+// manifest, as on Get the app; not shown inside the app or once dismissed.
+const APP_CARD = "nx_app_card_off";
+function GetAndroid() {
+  const [item, setItem] = useState(null);
+  const [off, setOff] = useState(() => { try { return localStorage.getItem(APP_CARD) === "1"; } catch { return false; } });
+  const want = !off && /Android/i.test(navigator.userAgent) && !window.Capacitor?.isNativePlatform?.();
+  useEffect(() => {
+    if (!want) return;
+    let live = true;
+    fetch("/api/downloads/manifest").then((r) => (r.ok ? r.json() : null)).then((m) => {
+      const a = m?.items?.find((i) => i.id === "android" && i.url);
+      if (live && a) setItem(a);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [want]);
+  if (!want || !item) return null;
+  const hide = () => { try { localStorage.setItem(APP_CARD, "1"); } catch { /* private mode */ } setOff(true); };
+  return (
+    <div className="nxa-card hm-app">
+      <Icon name="down" size={24} />
+      <span><b>Get the SaveState app for Android</b><span className="nxa-dim">Games run on your phone, with controllers. Version {item.version}{item.size ? `, ${Math.round(item.size / 1048576)} MB` : ""}.</span></span>
+      <span className="hm-app-acts">
+        <a className="nxa-btn primary" href={item.url} download>Download</a>
+        <button className="nxa-link" onClick={() => goTab("getapp")}>How to install</button>
+        <button className="nxa-link" onClick={hide}>Not now</button>
+      </span>
+    </div>
+  );
+}
+
 export function Home() {
   useStyles(); usePbStyles();
   const me = useEntitlements();
@@ -90,6 +122,7 @@ export function Home() {
             : <button className="nxa-btn primary big" onClick={() => goTab("phonebackup")}><Icon name="plus" size={18} /> Add photos or files</button>}</div>
           {cloud && <div className="hm-meter"><StorageMeter used={cloud.usedBytes} quota={cloud.quotaBytes} /></div>}
         </div></section>
+      <GetAndroid />
       {(top || played.length > 0) && <div className="hm-two">
         {top && <section><Head title="Continue watching" link="All media" onClick={media} />
           <button className="hm-show nx-dark" onClick={media} aria-label={`${label(top.p)}, ${left(top)}`}><Poster p={top.p} className="hm-blur" /><Poster p={top.p} className="hm-poster" /><span className="hm-cap nx-dark"><b>{top.p.name}</b><span>{top.p.sub ? `${top.p.sub} · ` : ""}{left(top)}</span><i><u style={{ width: `${Math.min(100, (top.currentTime / top.duration) * 100)}%` }} /></i></span></button>

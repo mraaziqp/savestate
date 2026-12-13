@@ -1,42 +1,42 @@
 {
-  "version": "1.0.92",
-  "web": "r229",
-  "checked": "2026-12-11T16:14:26.175Z",
+  "version": "1.0.93",
+  "web": "r235",
+  "checked": "2026-12-13T16:12:26.597Z",
   "items": [
     {
       "id": "windows-desktop",
-      "version": "1.0.92",
+      "version": "1.0.93",
       "status": "verified",
-      "file": "SaveState-Setup-1.0.92.exe",
-      "size": 23685090,
-      "sha256": "3bc7f125bbb67fef910f43b91f6189f0ac051dce366a6e773a114578b10345d8",
-      "compat": "tested"
+      "file": "SaveState-Setup-1.0.93.exe",
+      "size": 23689128,
+      "sha256": "bce222c7fe0da31e159770b61c4e3bd90d1152980169bc7d05e1e0731cafbfab",
+      "compat": "untested"
     },
     {
       "id": "windows-host",
-      "version": "1.0.92",
+      "version": "1.0.93",
       "status": "verified",
-      "file": "SaveState-Host-1.0.92.zip",
-      "size": 150007239,
-      "sha256": "aa2910a26af19e90f53374ef8835a05594d8f5b808668db631996bccb86ed290",
-      "compat": "tested"
+      "file": "SaveState-Host-1.0.93.zip",
+      "size": 151720045,
+      "sha256": "ef897d0ca2e9773c1792ebf2a893016f882bcb1a429b28616245a339e981fb3b",
+      "compat": "untested"
     },
     {
       "id": "linux-desktop",
-      "version": "1.0.92",
+      "version": "1.0.93",
       "status": "verified",
-      "file": "savestate_1.0.92_amd64.deb",
-      "size": 45489658,
-      "sha256": "e79f86b0dd03ee0c029655e1b5a38ebb62e571310a9902e32a3dc38dfddf49bb",
+      "file": "savestate_1.0.93_amd64.deb",
+      "size": 45489660,
+      "sha256": "ada2f13fe6ff58e6584ef229699e44141d3c36b94eb1c791d3cf7d8751a1fb15",
       "compat": "untested"
     },
     {
       "id": "android",
-      "version": "1.0.92",
+      "version": "1.0.93",
       "status": "verified",
-      "file": "SaveState-1.0.92.apk",
-      "size": 14345447,
-      "sha256": "56c69f1a513abd661a3062311701edc9ce71a4933927364b6421ee269ddac2a3",
+      "file": "SaveState-1.0.93.apk",
+      "size": 16070005,
+      "sha256": "a294918ebee2d5f6b7d2ef5372293a5d52d3ff3d817e965d2d525f40c51e4c77",
       "compat": "untested"
     },
     {
@@ -50,13 +50,13 @@
     },
     {
       "id": "ios-web",
-      "version": "1.0.92",
+      "version": "1.0.93",
       "status": "verified",
       "compat": "untested"
     },
     {
       "id": "web",
-      "version": "1.0.92",
+      "version": "1.0.93",
       "status": "verified",
       "compat": "tested"
     }

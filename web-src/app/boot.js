@@ -726,7 +726,7 @@ import { standIn } from "./standin.js";
 
   window.__nxGamepadNav = function (action, ctx) {
     // A game has the controller.
-    if (document.getElementById("ejs-game-container") || window.__nxGameOpen) return true;
+    if (document.querySelector("#ejs-game-container, .nxe") || window.__nxGameOpen) return true;
     // Tabs and the menu: the shell knows their order.
     if (action === "lb" || action === "rb") {
       if (document.querySelector("[data-gpnav-scope]")) return true;
@@ -823,7 +823,7 @@ import { standIn } from "./standin.js";
       return;
     }
     if (typing(t) || (t && (t.tagName === "SELECT" || t.isContentEditable || (t.tagName === "INPUT" && /^(range|radio)$/i.test(t.type)) || t.closest?.('[role="slider"], [role="listbox"], [role="menu"], [data-keys-own]')))) return;
-    if (document.getElementById("ejs-game-container") || window.__nxGameOpen || bigVideo()) return;
+    if (document.querySelector("#ejs-game-container, .nxe") || window.__nxGameOpen || bigVideo()) return;
     if (dir) { if (window.__nxGamepadNav(dir, {})) e.preventDefault(); return; }
     // Enter on a highlighted card that isn't a button itself (buttons and
     // links already open on Enter).

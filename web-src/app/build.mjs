@@ -574,12 +574,19 @@ shell = patch(shell, "library is known", `"library"`, `"addgames","connections"]
 // even ones the page's navigation had used (boot.js marks those handled): on
 // a TV remote each press of Down on Discover switched to the next section, so
 // nothing below the first row could be reached (2026-11-02).
-shell = patch(shell, "sidebar keys yield", `c=v=>{if(v.defaultPrevented||m(v.target))return;`, `c=v=>{if(m(v.target))return;`, `c=v=>{if(v.defaultPrevented||m(v.target))return;`);
+shell = patch(shell, "sidebar keys yield", `c=v=>{if(v.defaultPrevented||m(v.target)`, `c=v=>{if(m(v.target))return;`, `c=v=>{if(v.defaultPrevented||m(v.target))return;`);
 // The shell's own keyboard-to-controller listener (arrow keys and Enter as
 // controller presses) ran the navigation a second time for every press
 // boot.js had already handled: on a TV remote each press moved two steps,
 // and a film's popup opened straight onto its second row (2026-11-02).
 shell = patch(shell, "key presses once", `function Sn(t){if(t.defaultPrevented)return;const a=t.target;`, `function Sn(t){const a=t.target;`, `function Sn(t){if(t.defaultPrevented)return;const a=t.target;`);
+// Browser play: on a phone-width window the sidebar's Left/Right switched to
+// the next tab instead of moving in the game, and the key-to-controller
+// listener only knew the EmulatorJS player (2026-12-13). A game has the keys.
+shell = patch(shell, "sidebar keys leave games alone", `c=v=>{if(v.defaultPrevented||m(v.target)||window.__nxGameOpen||document.querySelector("#ejs-game-container,.nxe"))return;`,
+  `c=v=>{if(v.defaultPrevented||m(v.target))return;`, `c=v=>{if(v.defaultPrevented||m(v.target)||window.__nxGameOpen||document.querySelector("#ejs-game-container,.nxe"))return;`);
+shell = patch(shell, "controller keys leave games alone", `document.getElementById("ejs-game-container")||window.__nxGameOpen||document.querySelector(".nxe"))return;const r=`,
+  `document.getElementById("ejs-game-container"))return;const r=`, `document.getElementById("ejs-game-container")||window.__nxGameOpen||document.querySelector(".nxe"))return;const r=`);
 
 // Tabs the menu offers but deep links (?tab=) and in-app navigation refused.
 shell = patch(shell, "known tabs", `"matchmaker","music","multiplayer","remoteplay","ai"`,
