@@ -12,9 +12,9 @@
     "what": "fresh unattended install into an empty folder in 84 s; serves r229 with its own database and SaveState's cores"
   },
   "web": {
-    "version": "1.0.94",
+    "version": "1.0.95",
     "result": "pass",
     "date": "2026-12-13",
-    "what": "r237: gaming registry 366/366 (every phone and PC core published, own builds); r235 checks still apply (browser arrow keys, phone layout, Android card)"
+    "what": "own browser cores (engine/cores/build-core-web.sh) served ahead of EmulatorJS CDN: played in the app on the test host with keys, controller, menu and exit - SNES Super Turrican, Game Boy Super Mario Land, GBA Fire Red, Mega Drive Aladdin and Tetris, Master System Alex Kidd, Atari 2600 Pac-Man; NES (own test program) both WebGL packages with a save state"
   }
 }

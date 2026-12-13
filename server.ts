@@ -21206,6 +21206,20 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
       return res.send("/* nexus: emulator.min.js is already loaded in this document */\n");
     }
 
+    // SaveState's own browser cores (engine/cores/build-core-web.sh, compiled
+    // from each core's source) come before EmulatorJS's CDN copies. Their
+    // report carries our build time: the loader caches a core in the browser
+    // per buildStart, so a new build replaces an old cached one.
+    const ownWeb = /^cores\/(reports\/[a-z0-9_]+\.json|[a-z0-9_]+(?:-thread)?(?:-legacy)?-wasm\.data)$/.exec(subPath);
+    if (ownWeb) {
+      const ownPath = path.join(process.cwd(), "releases", "cores", "web", ownWeb[1]);
+      try {
+        await fsAccess(ownPath);
+        res.setHeader("X-Nexus-Core-Source", "savestate-build");
+        return res.sendFile(ownPath);
+      } catch { /* none of our own for this core: EmulatorJS's below */ }
+    }
+
     const isLoader = /(^|\/)loader\.js$/.test(subPath);
 
     try {
