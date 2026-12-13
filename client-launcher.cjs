@@ -253,6 +253,11 @@ const ENGINE_CORES = {
   genesis: 'clownmdemu', megadrive: 'clownmdemu', 'sega genesis': 'clownmdemu',
   segacd: 'clownmdemu', 'sega cd': 'clownmdemu',
   mastersystem: 'smsplus', sms: 'smsplus', gamegear: 'smsplus',
+  // 2026-12-13: SaveState's own builds, which start without BIOS files (DS on
+  // FreeBIOS, Lynx on Handy's emulated boot), instead of libretro's copies.
+  nds: 'melonds', 'nintendo ds': 'melonds',
+  pce: 'mednafen_pce_fast', 'pc engine': 'mednafen_pce_fast', turbografx: 'mednafen_pce_fast',
+  lynx: 'handy',
 };
 const engineCoreFor = (platKey) => ENGINE_CORES[platKey] || PLATFORM_CORES[platKey];
 
@@ -3685,6 +3690,9 @@ const CORE_VALID_EXT = {
   mednafen_pce:      ['.pce', '.sgx', '.cue', '.ccd', '.chd'],
   mednafen_wswan:    ['.ws', '.wsc', '.pc2'],
   mednafen_lynx:     ['.lnx', '.o'],
+  mednafen_pce_fast: ['.pce', '.cue', '.ccd', '.chd', '.toc', '.m3u'],
+  handy:             ['.lnx', '.lyx', '.o'],
+  melonds:           ['.nds'],
   stella:            ['.a26', '.bin'],
   prosystem:         ['.a78', '.bin'],
   melondsds:         ['.nds'],

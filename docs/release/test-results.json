@@ -12,9 +12,9 @@
     "what": "fresh unattended install into an empty folder in 84 s; serves r229 with its own database and SaveState's cores"
   },
   "web": {
-    "version": "1.0.93",
+    "version": "1.0.94",
     "result": "pass",
     "date": "2026-12-13",
-    "what": "r235 on the test host: browser play keeps arrow keys in the game at 600 and 1280 px (reproduced the tab switch without the fix); admin tools first on phones; tab bars wrap at 360-390 px with no sideways overflow; Android app card on Home (phone only, dismissable); Pause all only on Admin on phones; member1 sees no Admin"
+    "what": "r237: gaming registry 366/366 (every phone and PC core published, own builds); r235 checks still apply (browser arrow keys, phone layout, Android card)"
   }
 }

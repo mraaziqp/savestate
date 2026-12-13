@@ -59,6 +59,13 @@ spec() {
     # state from another core (Genesis Plus GX, before the GPL switch) reads past the
     # buffer: the sed makes it refuse any state that isn't exactly its own size.
     clownmdemu)      echo "https://github.com/Clownacy/clownmdemu-libretro.git|.|sed -i '/^bool retro_unserialize/,/^}/ s/(void)size;/if (size != sizeof(SerialisedState)) return false;/' source/libretro-interface.c && cmake -G Ninja -B build-win -DCMAKE_BUILD_TYPE=Release -DUNITY_BUILD=ON && cmake --build build-win -j JOBS|build-win/clownmdemu_libretro.dll" ;;
+    # 2026-12-13: PC Engine (GPL-2) and Atari Lynx (zlib), so no console runs on libretro's prebuilt copy.
+    mednafen_pce_fast) echo "https://github.com/libretro/beetle-pce-fast-libretro.git|.|make platform=win|mednafen_pce_fast_libretro.dll" ;;
+    # DS: the same melonDS as the phone build (FreeBIOS when no DS BIOS is present).
+    melonds)         echo "https://github.com/libretro/melonDS.git|.|make platform=win|melonds_libretro.dll" ;;
+    # Saturn: Yabause (GPL-2), HLE BIOS when no Saturn BIOS is present.
+    yabause)         echo "https://github.com/libretro/yabause.git|yabause/src/libretro|make platform=win|yabause_libretro.dll" ;;
+    handy)           echo "https://github.com/libretro/libretro-handy.git|.|make platform=win|handy_libretro.dll" ;;
     *) return 1 ;;
   esac
 }

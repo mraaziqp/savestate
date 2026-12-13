@@ -28,6 +28,8 @@ pub enum Cmd {
     /// The game's window was (re)created, or None when it went away.
     Window(Option<Window>),
     Input(usize, PortInput),
+    /// A finger on the screen, as a fraction of the window (0..1), or lifted.
+    Pointer(f32, f32, bool),
     Pause(bool),
     SaveState(PathBuf),
     LoadState(PathBuf),
@@ -190,6 +192,7 @@ fn run(s: Start, rx: Receiver<Cmd>, st: &Mutex<Status>) -> Result<(), String> {
     let mut period: Option<Duration> = None;
     let (mut win_runs, mut win_samples, mut win_at, mut total_runs) = (0u64, 0u64, Instant::now(), 0u64);
     let mut last_sound_fps: Option<f64> = None;
+    let mut last_aspect: f32 = 4.0 / 3.0; // where touches land: the picture's shape as last drawn
     let mut run_time = Duration::ZERO;
     let result = 'game: loop {
         // Commands from the app.
@@ -203,6 +206,17 @@ fn run(s: Start, rx: Receiver<Cmd>, st: &Mutex<Status>) -> Result<(), String> {
                     if port < inputs.len() {
                         inputs[port] = i;
                     }
+                }
+                Cmd::Pointer(fx, fy, down) => {
+                    // Window fraction -> the picture as drawn (letterboxed),
+                    // -0x7fff..0x7fff; a touch beside the picture isn't one.
+                    let (gx, gy, gw, gh) = screen.fit(last_aspect);
+                    let rx = (fx * screen.width as f32 - gx as f32) / gw.max(1) as f32;
+                    let ry = (fy * screen.height as f32 - gy as f32) / gh.max(1) as f32;
+                    let inside = (0.0..=1.0).contains(&rx) && (0.0..=1.0).contains(&ry);
+                    let s = |v: f32| ((v * 2.0 - 1.0) * 32767.0).round().clamp(-32767.0, 32767.0) as i16;
+                    let mut h = host::lock();
+                    h.pointer = if down && inside { host::Pointer { x: s(rx), y: s(ry), pressed: true } } else { host::Pointer { pressed: false, ..h.pointer } };
                 }
                 Cmd::Pause(p) => {
                     paused = p;
@@ -244,6 +258,7 @@ fn run(s: Start, rx: Receiver<Cmd>, st: &Mutex<Status>) -> Result<(), String> {
         // 59.94: until the sound says otherwise, no console runs over 100.
         let declared = if av.timing.fps > 100.0 { av.timing.fps / 2.0 } else if av.timing.fps > 1.0 { av.timing.fps } else { 60.0 };
         let aspect = if av.geometry.aspect_ratio > 0.0 { av.geometry.aspect_ratio } else { av.geometry.base_width as f32 / av.geometry.base_height.max(1) as f32 };
+        last_aspect = aspect;
 
         // The picture: from the GPU framebuffer, or the software frame.
         if let Some((fbo, w, h, bottom_up)) = crate::hw::presented() {

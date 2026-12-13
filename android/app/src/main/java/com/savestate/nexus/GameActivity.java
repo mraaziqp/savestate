@@ -67,6 +67,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         surfaceView.getHolder().addCallback(this);
         root.addView(surfaceView, new FrameLayout.LayoutParams(-1, -1));
         pad = new TouchPad(this, extra("platform"));
+        pad.setScreenListener((x, y, down) -> { if (started) NxEngine.nativePointer(x, y, down); });
         pad.setListener((bits, x, y) -> { touchBits = bits; if (padBits == 0 && hatBits == 0) { lx = x; ly = y; } sendInput(); });
         root.addView(pad, new FrameLayout.LayoutParams(-1, -1));
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);

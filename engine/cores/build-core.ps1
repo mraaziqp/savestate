@@ -32,7 +32,23 @@ $cores = @{
   fbneo           = @{ repo = 'https://github.com/libretro/FBNeo.git';           kind = 'ndk'; jni = 'src\burner\libretro\jni'; lib = 'src\burner\libretro\libs\arm64-v8a\libretro.so' }
   mame2003_plus   = @{ repo = 'https://github.com/libretro/mame2003-plus-libretro.git'; kind = 'ndk'; jni = 'jni'; lib = 'libs\arm64-v8a\libretro.so' }
   stella2014      = @{ repo = 'https://github.com/libretro/stella2014-libretro.git'; kind = 'ndk'; jni = 'jni';      lib = 'libs\arm64-v8a\libretro.so' }
-  melonds         = @{ repo = 'https://github.com/libretro/melonDS.git';         kind = 'ndk'; jni = 'jni';          lib = 'libs\arm64-v8a\libretro.so' }
+  # Android's libc returns the GNU strerror_r (char*) under _GNU_SOURCE, which the
+  # source only expected from glibc: 'cannot initialize int with char*' (2026-12-13).
+  melonds         = @{ repo = 'https://github.com/libretro/melonDS.git';         kind = 'ndk'; jni = 'jni';          lib = 'libs\arm64-v8a\libretro.so'
+                       pre = { $f = 'src\dolphin\CommonFuncs.cpp'; $t = Get-Content $f -Raw
+                               if ($t -notmatch '__ANDROID__') { $t = $t.Replace('#if defined(__GLIBC__) && (_GNU_SOURCE', '#if (defined(__ANDROID__) && defined(_GNU_SOURCE)) || defined(__GLIBC__) && (_GNU_SOURCE')
+                                 [IO.File]::WriteAllText((Resolve-Path $f), $t) } } }
+  # 2026-12-13: PC Engine and Atari Lynx on phones too.
+  mednafen_pce_fast = @{ repo = 'https://github.com/libretro/beetle-pce-fast-libretro.git'; kind = 'ndk'; jni = 'jni'; lib = 'libs\arm64-v8a\libretro.so' }
+  # 3DS: Citra's libretro core with OpenGL ES (settings as libretro's CI; Windows recipe in build-core-windows.sh).
+  citra             = @{ repo = 'https://github.com/libretro/citra.git'; kind = 'cmake'; target = 'citra_libretro'; lib = 'build-android\bin\Release\citra_libretro.so'
+                         flags = @('-DENABLE_TESTS=OFF', '-DENABLE_DEDICATED_ROOM=OFF', '-DENABLE_SDL2=OFF', '-DENABLE_QT=OFF', '-DENABLE_WEB_SERVICE=OFF', '-DENABLE_SCRIPTING=OFF', '-DENABLE_OPENAL=OFF', '-DENABLE_LIBUSB=OFF', '-DCITRA_ENABLE_BUNDLE_TARGET=OFF', '-DCITRA_WARNINGS_AS_ERRORS=OFF', '-DENABLE_OPT=0', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5')
+                         # Same Android strerror_r (char*) fix as melonDS.
+                         pre = { $f = 'src\common\error.cpp'; $t = Get-Content $f -Raw
+                                 if ($t -notmatch '__ANDROID__') { $t = $t.Replace('#if defined(__GLIBC__) && (_GNU_SOURCE', '#if (defined(__ANDROID__) && defined(_GNU_SOURCE)) || defined(__GLIBC__) && (_GNU_SOURCE')
+                                   [IO.File]::WriteAllText((Resolve-Path $f), $t) } } }
+  yabause           = @{ repo = 'https://github.com/libretro/yabause.git'; kind = 'ndk'; jni = 'yabause\src\libretro\jni'; lib = 'yabause\src\libretro\libs\arm64-v8a\libretro.so' }
+  handy             = @{ repo = 'https://github.com/libretro/libretro-handy.git';           kind = 'ndk'; jni = 'jni'; lib = 'libs\arm64-v8a\libretro.so' }
   # OpenGL ES only: the phone engine gives cores a GLES 3 context (hw_egl.rs), not Vulkan.
   flycast         = @{ repo = 'https://github.com/flyinghead/flycast.git'; kind = 'cmake'; target = 'flycast_libretro'; lib = 'build-android\flycast_libretro_android.so'
                        flags = @('-DLIBRETRO=ON', '-DUSE_GLES=ON', '-DUSE_VULKAN=OFF', '-DUSE_OPENMP=OFF', '-DUSE_HOST_LIBZIP=OFF', '-DUSE_LUA=OFF', '-DUSE_BREAKPAD=OFF', '-DUSE_ALSA=OFF', '-DUSE_PULSEAUDIO=OFF', '-DUSE_LIBAO=OFF') }

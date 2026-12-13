@@ -29,6 +29,8 @@ Compatibility Service, since the engine runtime itself already exists
 | 2026-12-10 | Android (arm64) builds of bsnes, smsplus, clownmdemu (patched) into releases/cores-staging/android (`build-core.ps1 -Staging`) | Built; same system libraries as the published cores, 25 libretro exports each; not run (no phone or Android emulator here) |
 | 2026-12-11 | Full pass before deploy (test host, r229): billing 47/47, accounts and plans 43/43, My Cloud 46/46 (needs two disks with 10 GB free; C: has less), themes 320 looks, safe-to-delete, registry 352/352, browser games 10/10 desktop and phone viewport | Passed |
 | 2026-12-11 | Fixed: members received full host paths (with the PC user name) in media library, recommendations, progress, shared folders; now aliases (server/path-alias.ts). /api/media/compress had no access rule; now admin only | Tested on the test host |
+| 2026-12-13 | DS on phones: melonDS Android build fixed (Android's strerror_r returns char* under _GNU_SOURCE; patched in build-core.ps1). Phone engine passes touches as RETRO_DEVICE_POINTER (host.rs, player.rs Cmd::Pointer, JNI nativePointer); a finger that lands off the on-screen controls is the stylus (TouchPad.java, DS only). Phone defaults: Touch mode, Top/Bottom screens, JIT | Built; exports and libraries checked; not run on a phone; no DS game files exist |
+| 2026-12-13 | Own builds instead of libretro's: melonDS, Beetle PCE Fast, Handy, Yabause for Windows; Beetle PCE Fast, Handy, Yabause, Citra (GLES 3.2) for Android. Engine 0.6.7: DS BIOS optional for melonDS (FreeBIOS), Lynx boot ROM optional for Handy (emulated boot). Launcher ENGINE_CORES: nds melonds, pce mednafen_pce_fast, lynx handy | Windows: PCE and Lynx run own test programs (picture, identical save states, rewind); DS test program shows both screens at 60 fps with identical states; Yabause loads (no Saturn files); FBNeo/mGBA regression unchanged. Android cores built only |
 
 ## Files changed (2026-12-10)
 
@@ -44,7 +46,7 @@ scripts/test-gaming-registry.mjs (new), docs/engineering/*.
 | Installed apps still pick snes9x / genesis_plus_gx | The launcher is bundled in the app: the switch reaches PCs with the next app release (owner approval) |
 | GPL source offer not published | A source archive per distributed core (step after this) |
 | Legal test content | 240p Test Suite has no GitHub release binaries and an unasserted licence on GitHub; each port's licence must be checked, or other homebrew found |
-| PS3, Switch, Wii U | No loadable open-source core exists; capture bridge stays |
+| PS3, Switch, Wii U, Xbox | No loadable open-source core exists; capture bridge stays |
 | iOS / macOS | No Mac or Apple developer account here |
 | Real devices | No Android phone on adb, no iPhone, Linux laptop without SSH |
 | Linux engine | Spec phase 7.6, not started |

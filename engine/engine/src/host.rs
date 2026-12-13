@@ -24,6 +24,15 @@ pub struct PortInput {
     pub triggers: [i16; 2],
 }
 
+/// A touch on the game picture (RETRO_DEVICE_POINTER): the DS's lower screen.
+/// x and y are -0x7fff..0x7fff across the picture as drawn.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pointer {
+    pub x: i16,
+    pub y: i16,
+    pub pressed: bool,
+}
+
 #[derive(Default, Clone)]
 pub struct Dirs {
     pub system: CString,
@@ -78,6 +87,7 @@ pub struct HostState {
     /// Interleaved stereo samples produced since the engine last took them.
     pub audio: Vec<i16>,
     pub input: [PortInput; MAX_PORTS],
+    pub pointer: Pointer,
     pub options: Options,
     pub dirs: Dirs,
     pub av: retro_system_av_info,
@@ -120,6 +130,7 @@ impl HostState {
             frame: Frame::default(),
             audio: Vec::with_capacity(4096),
             input: [PortInput::default(); MAX_PORTS],
+            pointer: Pointer::default(),
             options: Options::default(),
             dirs: Dirs::default(),
             av: retro_system_av_info::default(),
@@ -245,6 +256,16 @@ pub unsafe extern "C" fn input_state(port: c_uint, device: c_uint, index: c_uint
             },
             _ => 0,
         },
+        // One finger, on port 0: X, Y, PRESSED, COUNT (libretro.h).
+        RETRO_DEVICE_POINTER if port == 0 && index == 0 => {
+            let t = h.pointer;
+            match id {
+                0 => t.x,
+                1 => t.y,
+                2 | 3 => t.pressed as i16,
+                _ => 0,
+            }
+        }
         _ => 0,
     }
 }

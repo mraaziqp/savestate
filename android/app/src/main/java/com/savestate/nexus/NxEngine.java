@@ -43,6 +43,8 @@ public final class NxEngine {
     public static native void nativeStart(String core, String game, String systemDir, String saveDir, String cacheDir, Surface surface);
     public static native void nativeSurface(Surface surface);
     public static native void nativeInput(int port, int buttons, int lx, int ly, int rx, int ry);
+    /** A finger on the game picture (DS lower screen): x, y as fractions of the window; down false when lifted. */
+    public static native void nativePointer(float x, float y, boolean down);
     public static native void nativePause(boolean paused);
     public static native void nativeSaveState(String path);
     public static native void nativeLoadState(String path);

@@ -56,13 +56,14 @@ pub fn requirements(library_name: &str) -> Vec<Group> {
         "Beetle PSX" | "Beetle PSX HW" | "SwanStation" | "DuckStation" => vec![g(PSX, true)],
         "Genesis Plus GX" | "PicoDrive" => vec![g(SEGACD, false)],
         "Beetle PCE Fast" | "Beetle PCE" => vec![g(PCE, false)],
-        "Beetle Lynx" | "Handy" => vec![g(LYNX, true)],
+        // Handy boots on its own emulated boot ROM when lynxboot.img is absent
+        // (lynx/rom.cpp useEmu); Beetle Lynx can't.
+        "Beetle Lynx" => vec![g(LYNX, true)],
+        "Handy" => vec![g(LYNX, false)],
         "mGBA" | "gpSP" | "VBA-M" => vec![g(GBA, false)],
-        "melonDS" => vec![
-            g(NDS7, true),
-            g(NDS9, true),
-            g(NDS_FW, true),
-        ],
+        // libretro's melonDS falls back to its built-in FreeBIOS when the
+        // dumps are absent (libretro.cpp "Using FreeBIOS"): optional.
+        "melonDS" => vec![g(NDS7, false), g(NDS9, false), g(NDS_FW, false)],
         "melonDS DS" => vec![g(NDS7, false), g(NDS9, false), g(NDS_FW, false)],
         "Flycast" => vec![g(DC_BOOT, false), g(DC_FLASH, false)],
         "Beetle Saturn" | "Kronos" => vec![g(SATURN, true)],

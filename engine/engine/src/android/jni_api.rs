@@ -4,7 +4,7 @@ use super::gles::ANativeWindow;
 use super::player::{self, Cmd, Start, Window};
 use crate::host::PortInput;
 use jni::objects::{JClass, JObject, JString};
-use jni::sys::{jboolean, jint, jstring, JNI_TRUE};
+use jni::sys::{jboolean, jfloat, jint, jstring, JNI_TRUE};
 use jni::JNIEnv;
 use std::path::PathBuf;
 
@@ -60,6 +60,12 @@ pub extern "system" fn Java_com_savestate_nexus_NxEngine_nativeInput<'l>(
     let c = |v: jint| v.clamp(-32768, 32767) as i16;
     let i = PortInput { buttons: buttons as u16, sticks: [[c(lx), c(ly)], [c(rx), c(ry)]], triggers: [0, 0] };
     player::send(Cmd::Input(port.max(0) as usize, i));
+}
+
+/// A finger on the game: x and y as fractions of the window (0..1); down false when lifted.
+#[no_mangle]
+pub extern "system" fn Java_com_savestate_nexus_NxEngine_nativePointer<'l>(_env: JNIEnv<'l>, _class: JClass<'l>, x: jfloat, y: jfloat, down: jboolean) {
+    player::send(Cmd::Pointer(x, y, down == JNI_TRUE));
 }
 
 #[no_mangle]

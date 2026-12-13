@@ -21,6 +21,8 @@ import java.util.List;
  */
 public class TouchPad extends View {
     public interface Listener { void onPad(int buttons, int lx, int ly); }
+    /** Consoles with a touch screen (DS): a finger that lands away from the controls is the stylus. */
+    public interface ScreenListener { void onScreen(float x, float y, boolean down); }
 
     // RetroPad bits (libretro.h RETRO_DEVICE_ID_JOYPAD_*).
     static final int B = 0, Y = 1, SELECT = 2, START = 3, UP = 4, DOWN = 5, LEFT = 6, RIGHT = 7, A = 8, X = 9, L = 10, R = 11;
@@ -38,6 +40,9 @@ public class TouchPad extends View {
     private float padX, padY, padR, stickX, stickY, stickR;
     private int pressed, lastButtons = -1, lastLx, lastLy, knobX, knobY;
     private Listener listener;
+    private ScreenListener screenListener;
+    private final boolean touchScreen;
+    private int stylusId = -1;
     private boolean visible = true;
 
     static final int L2 = 12, R2 = 13;
@@ -73,6 +78,7 @@ public class TouchPad extends View {
             default:
                 face(X, "X"); face(A, "A"); face(B, "B"); face(Y, "Y"); pill(L, "L"); pill(R, "R");
         }
+        touchScreen = p.equals("nds") || p.equals("ds");
         stick = p.equals("psp") || p.equals("ps1") || p.equals("psx") || p.equals("n64") || p.equals("dreamcast") || p.equals("gamecube") || p.equals("wii");
         if (select != null) buttons.add(new Btn(SELECT, select, true));
         buttons.add(new Btn(START, "START", true));
@@ -90,6 +96,32 @@ public class TouchPad extends View {
     private int faceCount() { int n = 0; for (Btn b : buttons) if (!b.pill) n++; return n; }
 
     public void setListener(Listener l) { listener = l; }
+    public void setScreenListener(ScreenListener l) { screenListener = l; }
+
+    /** Whether (x, y) is on one of the drawn controls (D-pad, stick, a button). */
+    private boolean onControl(float x, float y) {
+        float dx = x - padX, dy = y - padY;
+        if (dx * dx + dy * dy < padR * padR * 2.6f) return true;
+        if (stick) { float sx = x - stickX, sy = y - stickY; if (sx * sx + sy * sy < stickR * stickR * 3f) return true; }
+        for (Btn b : buttons) { float bx = x - b.cx, by = y - b.cy, hit = b.r * (b.pill ? 1.6f : 1.25f); if (bx * bx + by * by < hit * hit) return true; }
+        return false;
+    }
+
+    /** The stylus: the first finger that landed off the controls, followed until it lifts. */
+    private void stylus(MotionEvent e) {
+        if (!touchScreen || screenListener == null) return;
+        int action = e.getActionMasked();
+        if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) && stylusId < 0) {
+            int i = e.getActionIndex();
+            if (!onControl(e.getX(i), e.getY(i))) stylusId = e.getPointerId(i);
+        }
+        if (stylusId < 0) return;
+        int i = e.findPointerIndex(stylusId);
+        boolean lifted = action == MotionEvent.ACTION_CANCEL || i < 0
+            || ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) && e.getActionIndex() == i);
+        if (lifted) { screenListener.onScreen(0, 0, false); stylusId = -1; return; }
+        screenListener.onScreen(e.getX(i) / Math.max(1, getWidth()), e.getY(i) / Math.max(1, getHeight()), true);
+    }
 
     /** Hidden while a controller is in use. */
     public void setShown(boolean v) { visible = v; invalidate(); }
@@ -165,9 +197,11 @@ public class TouchPad extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (!visible) return false;
+        stylus(e);
         int bits = 0, lx = 0, ly = 0;
         int action = e.getActionMasked();
         for (int i = 0; i < e.getPointerCount(); i++) {
+            if (stylusId >= 0 && e.getPointerId(i) == stylusId) continue; // the stylus presses no buttons
             if ((action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_UP) && i == e.getActionIndex()) continue;
             if (action == MotionEvent.ACTION_CANCEL) continue;
             float x = e.getX(i), y = e.getY(i);

@@ -237,6 +237,9 @@ pub fn curated(library_name: &str) -> HashMap<String, String> {
                 ("dolphin_texture_cache_accuracy", "512"), ("dolphin_wait_for_shaders", "enabled")],
             "Flycast" => &[("reicast_internal_resolution", "1280x960"), ("reicast_threaded_rendering", "enabled"), ("reicast_hle_bios", "enabled")],
             "ParaLLEl N64" => &[("parallel-n64-screensize", "640x480")],
+            // DS: the lower screen takes the finger (Touch, not a mouse), both
+            // screens one above the other, and the ARM recompiler for speed.
+            "melonDS" => &[("melonds_touch_mode", "Touch"), ("melonds_screen_layout", "Top/Bottom"), ("melonds_jit_enable", "enabled")],
             _ => &[],
         };
         wanted.extend(phone.iter().map(|(k, v)| (k.to_string(), v.to_string())));

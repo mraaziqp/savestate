@@ -223,7 +223,7 @@ impl Screen {
     }
 
     /// Where a picture of aspect `aspect` goes on the screen: (x, y, w, h), centred.
-    fn fit(&self, aspect: f32) -> (i32, i32, i32, i32) {
+    pub fn fit(&self, aspect: f32) -> (i32, i32, i32, i32) {
         let (sw, sh) = (self.width as f32, self.height as f32);
         let a = if aspect.is_finite() && aspect > 0.0 { aspect } else { 4.0 / 3.0 };
         let (w, h) = if sw / sh > a { (sh * a, sh) } else { (sw, sw / a) };
