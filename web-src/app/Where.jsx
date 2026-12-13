@@ -10,6 +10,9 @@
 
 import React, { useState, useMemo, useEffect } from "react";
 import { runsOn, playsHere, here } from "./devices.js";
+import { groupKey } from "./gamelib.js";
+// Counts are of games, not files: the versions of a game count once (gamelib.js).
+const nGames = (l) => new Set(l.map(groupKey)).size;
 
 const KEY = "nx_where";
 const read = () => { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };
@@ -173,9 +176,9 @@ export function Where({ games, render }) {
   const counts = useMemo(() => {
     const c = {};
     for (const [k] of options) {
-      c[k] = k === "all" ? list.length : list.filter(TESTS[k] ?? TESTS.all).length;
+      c[k] = nGames(k === "all" ? list : list.filter(TESTS[k] ?? TESTS.all));
     }
-    if (c.pc != null && !pcLike) c.pc = list.filter((g) => !playsHere(g.platform) && runsOn(g.platform).pc).length;
+    if (c.pc != null && !pcLike) c.pc = nGames(list.filter((g) => !playsHere(g.platform) && runsOn(g.platform).pc));
     return c;
   }, [list, d, pcLike]);
 

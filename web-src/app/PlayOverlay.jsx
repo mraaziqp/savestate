@@ -11,6 +11,19 @@ import { loadEmulatorPlayer } from "emulator-player";
 
 const BrowserPlayer = lazy(loadEmulatorPlayer);
 
+// The last launches on this device, for the owner's launch check (Admin >
+// Game library review). Kept in this browser only; nothing is sent anywhere.
+export function logLaunch(game, outcome, detail = "") {
+  try {
+    const k = "nx_launch_log";
+    const l = JSON.parse(localStorage.getItem(k) || "[]");
+    l.unshift({ at: Date.now(), id: game?.id, title: game?.title, platform: game?.platform, outcome, detail: String(detail).slice(0, 300) });
+    localStorage.setItem(k, JSON.stringify(l.slice(0, 40)));
+  } catch { /* private mode */ }
+}
+// A launch that shows no sign of life this long is called stuck (no endless spinner).
+const STUCK_MS = { preparing: 90_000, starting: 60_000 };
+
 // Which keys do what in the browser player, read from the player itself (its
 // keys differ from the engine's: Z is A here). Without this, Enter reached a
 // game's first talking scene and then did nothing, which looked like a freeze:
@@ -163,7 +176,7 @@ export function PlayOverlay() {
       const t = setInterval(async () => {
         try {
           const r = await fetch(`${LAUNCHER}/cache-rom/progress?gameId=${encodeURIComponent(s.game.id)}`).then((x) => x.json());
-          if (r?.active) setS((o) => (o && o.phase === "preparing" ? { ...o, progress: { received: Number(r.received) || 0, total: Number(r.total) || 0 } } : o));
+          if (r?.active) setS((o) => (o && o.phase === "preparing" ? { ...o, stuck: o.progress?.received !== (Number(r.received) || 0) ? false : o.stuck, progress: { received: Number(r.received) || 0, total: Number(r.total) || 0 } } : o));
         } catch { /* launcher busy */ }
       }, 1000);
       timers.current.push(t);
@@ -188,6 +201,21 @@ export function PlayOverlay() {
     }
     return undefined;
   }, [s?.phase, s?.pid, s?.game?.id]);
+
+  // Stuck-launch watchdog: restarts whenever the phase or the download moves.
+  useEffect(() => {
+    const ms = STUCK_MS[s?.phase];
+    if (!ms || s?.stuck) return undefined;
+    const t = setTimeout(() => setS((o) => (o && STUCK_MS[o.phase] ? { ...o, stuck: true } : o)), ms);
+    return () => clearTimeout(t);
+  }, [s?.phase, s?.progress?.received, s?.stuck, s?.waits]);
+  // What became of each launch, for the owner's launch check.
+  useEffect(() => {
+    if (!s?.game) return;
+    if (s.phase === "failed") logLaunch(s.game, "failed", s.error);
+    else if (s.phase === "started" || s.phase === "engine" || s.phase === "browser") logLaunch(s.game, "started", s.emulator ?? s.phase);
+  }, [s?.phase, s?.game?.id]);
+  useEffect(() => { if (s?.stuck && s.game) logLaunch(s.game, "stuck", s.phase); }, [s?.stuck]);
 
   const stop = useCallback(async () => {
     if (s?.pid) await fetch(`${LAUNCHER}/launch/stop`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pid: s.pid }) }).catch(() => {});
@@ -216,6 +244,7 @@ export function PlayOverlay() {
               <div className="nxplay-cover busy"><img src={cover} alt="" /></div>
               <h2>Starting Browser Player…</h2>
               <p>Loading {game.title} into in-browser emulator…</p>
+              <div className="nxplay-row"><button className="nxa-btn" onClick={() => setS(null)}>Cancel</button></div>
             </div>
           </div>
         }>
@@ -374,6 +403,7 @@ export function PlayOverlay() {
         )}
         {phase === "closed" && <p>Welcome back.</p>}
         {phase === "failed" && <p className="nxplay-err">{s.error}</p>}
+        {busy && s.stuck && <p className="nxplay-err" role="alert">{phase === "preparing" ? "The download hasn't moved for a while." : "This is taking longer than it should."} The game may not have started. You can keep waiting, try again, or cancel.</p>}
 
         <div className="nxplay-row">
           {phase === "failed" && s.retry && <button className="nxa-btn primary" onClick={() => { const r = s.retry; setS({ game, phase: "starting", startedAt: Date.now(), retry: r }); r(); }}><Icon name="refresh" /> Try again</button>}
@@ -381,7 +411,10 @@ export function PlayOverlay() {
           {phase === "failed" && needsApp && <button className="nxa-btn" onClick={() => { setS(null); window.dispatchEvent(new CustomEvent("nexus:game-setup")); }}><Icon name="bolt" /> Set up games</button>}
           {phase === "started" && <button className="nxa-btn" onClick={stop}><Icon name="x" /> Stop game</button>}
           {(phase === "failed" || phase === "started" || phase === "closed") && <button className="nxa-btn" onClick={() => setS(null)}>{phase === "started" ? "Hide" : "Close"}</button>}
-          {busy && <button className="nxa-btn" onClick={() => setS(null)}>Hide</button>}
+          {busy && s.stuck && <button className="nxa-btn" onClick={() => setS((o) => o && { ...o, stuck: false, waits: (o.waits ?? 0) + 1 })}>Keep waiting</button>}
+          {busy && s.stuck && s.retry && <button className="nxa-btn primary" onClick={() => { const r = s.retry; setS({ game, phase: "starting", startedAt: Date.now(), retry: r }); r(); }}><Icon name="refresh" /> Try again</button>}
+          {busy && s.stuck && <button className="nxa-btn" onClick={() => { if (s.pid) stop(); else setS(null); }}>Cancel</button>}
+          {busy && !s.stuck && <button className="nxa-btn" onClick={() => setS(null)}>Hide</button>}
         </div>
 
         {(() => {

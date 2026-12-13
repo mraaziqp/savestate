@@ -4,6 +4,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useStyles, api, Icon, Note, goTab } from "./lib.jsx";
 import { ADMIN_PAGES } from "./sections.js";
+import { LibraryReview } from "./LibraryReview.jsx";
 
 const gb = (n) => `${((n ?? 0) / 1024 ** 3).toFixed(1)} GB`;
 
@@ -58,6 +59,7 @@ export function AdminHub() {
       ))}
       {/* The tools first: on a phone this card filled the whole first screen. */}
       <CloudAdmin />
+      <LibraryReview />
     </div>
   );
 }

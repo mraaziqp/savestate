@@ -878,6 +878,9 @@ for (const chunk of ["MediaHub-", "WatchParty-"]) {
   d = d.replace(/if\((\w+)&&!(\w+)\(\)\)\{(\w+)\("missing"\),(\w+)\(!0\),(\w+)\(\{status:"missing-launcher",detail:"Open Nexus at http:\/\/your-host:3000 on your local network — HTTPS blocks local launcher connections\."\}\);return\}/,
     (_, a, b, c, e, f) => `if(${a}&&!${b}()&&!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)){${c}("missing"),${e}(!0),${f}({status:"missing-launcher",detail:"To start PC emulators from the website, install the SaveState desktop app (Get the App): browsers can't start programs on this computer."});return}`);
   if (!d.includes("browsers can't start programs on this computer")) throw new Error('patch "launcher notice": anchor not found');
+  // The facts come from the LaunchBox Games Database (gamedata.js withFacts).
+  d = patch(d, "game details about heading", 'children:"About this game"})', 'children:"Metadata Analysis"})', 'children:"About this game"})');
+  d = patch(d, "game details no description", '"No description on file for this game."', '"No description available."', '"No description on file for this game."');
   if (d !== before) writeFileSync(file, d);
 }
 

@@ -164,6 +164,10 @@ const RULES: Rule[] = [
   ["MUT", "/api/roms/request", "member"],
   ["*", "/api/games/recommendations", "member"],
   ["*", /^\/api\/games\/[^/]+\/leaderboard$/, "member"],
+  // Covers waiting for a yes, and clearing a wrong one: the owner's.
+  ["*", "/api/games/art-review", "admin"],
+  // Genres, years and descriptions of the host's games: whoever may see them.
+  ["*", "/api/games/meta", "games"],
   ["*", "/api/games/", "games"],
   ["MUT", "/api/games", "games"],
   ["*", "/api/roms/", "games"],

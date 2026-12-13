@@ -1,110 +1,241 @@
-// The Games tab's full list (replaces the compiled grid, build.mjs "game
-// shelf"): systems along the top with their counts, search as you type, A-Z /
-// recently played / most played, and a letter strip that jumps through the
-// list. 3,791 games (2026-10-27) scroll smoothly: the browser skips drawing
-// cards off screen (content-visibility), and the first 240 are drawn before
-// the rest so the page shows at once. Every card stays in the page, so a
-// controller moving down always finds the next row (boot.js navigation).
+// The Games tab's full list (build.mjs "game shelf"). One card per game: the
+// regional releases, revisions and discs of a game are its versions
+// (gamelib.js groupGames), so 13,000 files read as the games they are; hacks,
+// demos and prototypes stay separate cards. Filters by console, genre,
+// players, favourites and "plays on this device"; grid, compact and list
+// views; a search that forgives typos and offers "did you mean"; an
+// on-screen keyboard for controllers. Cards are drawn in batches and the
+// browser skips the ones off screen (content-visibility).
 import { Img } from "./imagery.jsx";
 import React, { useState, useEffect, useMemo, useRef, useDeferredValue } from "react";
-import { SYSTEMS } from "./systems.js";
-import { norm } from "./devices.js";
-import { isSplitScreenGame, isPlayTogetherGame, getMultiplayerBadge } from "./Where.jsx";
+import { getMultiplayerBadge, isPlayTogetherGame } from "./Where.jsx";
+import { useGroups, useMeta, factsOf, useFavourites, readiness, matchScore, suggest, sysName, coverOf, withFacts, surprise } from "./gamedata.js";
 
 const CSS = `
 .nxs{display:flex;flex-direction:column;gap:12px}
 .nxs-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.nxs-search{flex:1 1 220px;min-width:0;padding:11px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(0,0,0,.35);color:#fff;font-size:15px;outline:none}
+.nxs-sbox{flex:1 1 240px;min-width:0;display:flex;gap:6px}
+.nxs-search{flex:1;min-width:0;padding:11px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(0,0,0,.35);color:#fff;font-size:15px;outline:none}
 .nxs-search:focus{border-color:#22d3ee;box-shadow:0 0 0 3px rgba(34,211,238,.16)}
-.nxs-sort{padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(0,0,0,.35);color:#fff;font-size:14px}
-.nxs-count{color:rgba(255,255,255,.45);font-size:13px;white-space:nowrap}
+.nxs-sel,.nxs-ico{padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(0,0,0,.35);color:#fff;font-size:14px;cursor:pointer}
+.nxs-ico{min-width:44px;display:inline-grid;place-items:center}
+.nxs-ico[aria-pressed=true]{border-color:rgba(34,211,238,.6);background:rgba(34,211,238,.16)}
+.nxs-count{color:rgba(255,255,255,.5);font-size:13px;white-space:nowrap}
 .nxs-chips{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:thin}
-.nxs-chip{flex:0 0 auto;padding:7px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:rgba(255,255,255,.75);font-size:13px;cursor:pointer;white-space:nowrap;transition:all .15s ease}
-.nxs-chip b{color:rgba(255,255,255,.4);font-weight:500;margin-left:6px}
+.nxs-chip{flex:0 0 auto;padding:7px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:rgba(255,255,255,.78);font-size:13px;cursor:pointer;white-space:nowrap;transition:background .15s ease,border-color .15s ease}
+.nxs-chip b{color:rgba(255,255,255,.42);font-weight:500;margin-left:6px}
 .nxs-chip[aria-pressed=true]{background:rgba(34,211,238,.16);border-color:rgba(34,211,238,.5);color:#fff}
-.nxs-chip[data-special="split"][aria-pressed=true]{background:rgba(168,85,247,.22);border-color:rgba(192,132,252,.6);color:#f5f3ff}
+.nxs-chip.mp[aria-pressed=true]{background:rgba(168,85,247,.22);border-color:rgba(192,132,252,.6);color:#f5f3ff}
+.nxs-chip.fun{border-color:rgba(250,204,21,.45);color:#fde68a}
+.nxs-sugg{color:rgba(255,255,255,.65);font-size:14px}
+.nxs-sugg button{all:unset;cursor:pointer;color:#67e8f9;text-decoration:underline;margin:0 4px}
 .nxs-letters{position:sticky;top:0;z-index:5;display:flex;gap:2px;flex-wrap:wrap;padding:6px 4px;background:rgba(8,8,16,.85);backdrop-filter:blur(8px);border-radius:10px}
 .nxs-letter{min-width:28px;padding:5px 6px;border:0;border-radius:7px;background:transparent;color:rgba(255,255,255,.6);font:600 12px/1 system-ui;cursor:pointer}
 .nxs-letter:hover,.nxs-letter[aria-current=true]{background:rgba(34,211,238,.18);color:#fff}
 .nxs-head{margin:14px 0 6px;color:rgba(255,255,255,.5);font:700 13px/1 system-ui;letter-spacing:.08em;scroll-margin-top:56px}
 .nxs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-@media (max-width:640px){.nxs-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}}
-.nxs-card{content-visibility:auto;contain-intrinsic-size:auto 250px;display:flex;flex-direction:column;gap:6px;padding:0;border:0;background:none;color:#fff;text-align:left;cursor:pointer;border-radius:12px}
+.nxs-grid.compact{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.nxs-grid.list{grid-template-columns:1fr;gap:4px}
+@media (max-width:640px){.nxs-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}.nxs-grid.compact{grid-template-columns:repeat(auto-fill,minmax(78px,1fr))}}
+.nxs-cell{position:relative;content-visibility:auto;contain-intrinsic-size:auto 250px}
+.nxs-grid.compact .nxs-cell{contain-intrinsic-size:auto 160px}
+.nxs-grid.list .nxs-cell{contain-intrinsic-size:auto 64px}
+.nxs-card{width:100%;display:flex;flex-direction:column;gap:6px;padding:0;border:0;background:none;color:#fff;text-align:left;cursor:pointer;border-radius:12px}
 .nxs-art{position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#1a1a2e;box-shadow:0 4px 14px rgba(0,0,0,.35);transition:transform .15s ease}
-.nxs-card:hover .nxs-art{transform:translateY(-2px)}
+.nxs-card:hover .nxs-art,.nxs-card.nx-controller-focus .nxs-art{transform:translateY(-2px)}
 .nxs-art img{width:100%;height:100%;object-fit:cover;display:block}
-.nxs-ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:10px;text-align:center;font:700 14px/1.2 system-ui;color:rgba(255,255,255,.8)}
-.nxs-sys{position:absolute;left:6px;bottom:6px;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.65);font:600 10px/1.4 system-ui;color:rgba(255,255,255,.85)}
-.nxs-multi{position:absolute;right:6px;bottom:6px;padding:2px 6px;border-radius:6px;background:rgba(147,51,234,.88);font:700 9.5px/1.4 system-ui;color:#fff;backdrop-filter:blur(4px);box-shadow:0 2px 6px rgba(0,0,0,.45)}
-.nxs-title{font-size:13px;line-height:1.25;color:rgba(255,255,255,.88);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.nxs-empty{padding:40px 0;text-align:center;color:rgba(255,255,255,.5)}
+.nxs-sys{position:absolute;left:6px;bottom:6px;max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.68);font:600 10px/1.4 system-ui;color:rgba(255,255,255,.88)}
+.nxs-card .nxs-multi{position:absolute;top:6px;right:6px;bottom:auto;left:auto;max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 6px;font:700 9.5px/1.4 system-ui}
+.nxs-multi-review{background:rgba(71,85,105,.85);color:#fff;border:1px solid rgba(148,163,184,.4)}
+.nxs-fav{position:absolute;top:6px;left:6px;width:22px;height:22px;display:grid;place-items:center;border-radius:50%;background:rgba(0,0,0,.6);color:#fb7185;font-size:12px}
+.nxs-off{position:absolute;inset:auto 0 0 0;padding:16px 6px 26px;background:linear-gradient(transparent,rgba(0,0,0,.8));font:700 10px/1.2 system-ui;color:#fecaca;text-align:center}
+.nxs-title{font-size:13px;line-height:1.25;color:rgba(255,255,255,.9);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nxs-sub{font-size:11.5px;color:rgba(255,255,255,.5);margin-top:-3px}
+.nxs-grid.compact .nxs-title,.nxs-grid.compact .nxs-sub{display:none}
+.nxs-grid.list .nxs-card{flex-direction:row;align-items:center;gap:12px;padding:6px 8px;background:rgba(255,255,255,.03);border-radius:10px}
+.nxs-grid.list .nxs-art{width:42px;flex:none;border-radius:6px}
+.nxs-grid.list .nxs-art .nxs-sys,.nxs-grid.list .nxs-art .nxs-multi,.nxs-grid.list .nxs-art .nxs-off{display:none}
+.nxs-grid.list .nxs-title{-webkit-line-clamp:1;flex:1}
+.nxs-grid.list .nxs-sub{margin:0;white-space:nowrap}
+.nxs-empty{padding:40px 0;text-align:center;color:rgba(255,255,255,.55)}
+.nxs-sheet-wrap{position:fixed;inset:0;z-index:5000;display:grid;place-items:center;background:rgba(0,0,0,.6);padding:16px}
+.nxs-sheet{width:min(520px,100%);max-height:86vh;overflow:auto;border-radius:18px;background:#111225;border:1px solid rgba(255,255,255,.12);box-shadow:0 30px 80px rgba(0,0,0,.6);padding:18px;color:#fff}
+.nxs-sheet h3{margin:0 0 4px;font-size:18px}
+.nxs-sheet p{margin:0 0 12px;color:rgba(255,255,255,.6);font-size:13px}
+.nxs-vrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px;border-radius:12px;background:rgba(255,255,255,.04);margin-bottom:8px}
+.nxs-vrow b{flex:1 1 160px;font-size:14px}
+.nxs-btn{padding:9px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#fff;font-weight:700;font-size:13px;cursor:pointer}
+.nxs-btn.primary{background:#22d3ee;border-color:#22d3ee;color:#04121a}
+.nxs-opts{display:flex;flex-wrap:wrap;gap:8px;max-height:60vh;overflow:auto;padding:2px}
+.nxs-kb{display:grid;grid-template-columns:repeat(10,1fr);gap:6px;margin:12px 0}
+.nxs-kb button{padding:12px 0;border-radius:9px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#fff;font:700 15px system-ui;cursor:pointer}
+.nxs-kb button.wide{grid-column:span 3}
+.nxs-kbv{padding:12px;border-radius:10px;background:rgba(0,0,0,.4);font-size:18px;min-height:46px;word-break:break-all}
 `;
 
-const NAMES = Object.fromEntries(SYSTEMS.map((s) => [s.id, s.name]));
-const sysName = (p) => NAMES[norm(p)] ?? String(p ?? "").toUpperCase();
-const played = (g) => { const t = Date.parse(g.lastPlayed ?? ""); return Number.isFinite(t) && t > 86400_000 ? t : 0; };
-const letterOf = (t) => { const c = String(t ?? "").trim().charAt(0).toUpperCase(); return c >= "A" && c <= "Z" ? c : "#"; };
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
+const letterOf = (t) => { const c = String(t ?? "").trim().charAt(0).toUpperCase(); return c >= "A" && c <= "Z" ? c : "#"; };
+const byTitle = (a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: "base", numeric: true });
+const discWord = (v) => (v.discs > 1 ? ` · ${v.discs} discs` : "");
 
-function Cover({ g }) {
-  // No art on record: the server draws a cover from the title (and looks for real art meanwhile).
-  const raw = g.boxArt || (g.id ? `/api/art/${encodeURIComponent(g.id)}` : "");
-  const src = raw ? (window.nxThumb ? window.nxThumb(raw) : raw) : "";
-  const badge = getMultiplayerBadge(g);
+function Cover({ x, fav }) {
+  const g = x.art;
+  const badge = getMultiplayerBadge(x.primary);
+  const ready = readiness(x.platform);
   return (
     <div className="nxs-art" style={{ background: g.dominantColor || "#1a1a2e" }}>
-      <Img src={src} kind="game" title={g.title} system={sysName(g.platform)} />
-      <span className="nxs-sys">{sysName(g.platform)}</span>
-      {badge && (
-        <span
-          className={`nxs-multi nxs-multi-${badge.type}`}
-          title={badge.label}
-          onClick={(e) => {
-            e.stopPropagation();
-            window.dispatchEvent(new CustomEvent("nexus:play-together-modal", { detail: { game: g } }));
-          }}
-        >
-          {badge.short}
-        </span>
+      <Img src={coverOf(g)} kind="game" title={x.title} system={sysName(x.platform)} />
+      {ready.tone === "no" && <span className="nxs-off">{ready.label}</span>}
+      <span className="nxs-sys">{sysName(x.platform)}</span>
+      {fav && <span className="nxs-fav" aria-label="Favourite">♥</span>}
+      {badge && <span className={`nxs-multi nxs-multi-${badge.type}`} title={badge.full}>{badge.short}</span>}
+    </div>
+  );
+}
+
+/** The versions of a game (regions, revisions, discs): pick one to play. */
+export function VersionsSheet({ x, onPlay, onClose }) {
+  const first = useRef(null);
+  useEffect(() => { first.current?.focus(); const k = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
+  return (
+    <div className="nxs-sheet-wrap" onClick={onClose}>
+      <div className="nxs-sheet nxa" role="dialog" aria-modal="true" aria-label={`Versions of ${x.title}`} data-gpnav-scope onClick={(e) => e.stopPropagation()}>
+        <h3>{x.title}</h3>
+        <p>{sysName(x.platform)} · {x.versions.length} version{x.versions.length === 1 ? "" : "s"}. The first is the one Play starts.</p>
+        {x.versions.map((v, i) => (
+          <div key={v.key} className="nxs-vrow">
+            <b>{v.label}{discWord(v)}</b>
+            {v.games.length > 1
+              ? v.games.map((g, d) => <button key={g.id} ref={i === 0 && d === 0 ? first : undefined} className={`nxs-btn ${i === 0 && d === 0 ? "primary" : ""}`} onClick={() => onPlay(g)}>Disc {d + 1}</button>)
+              : <button ref={i === 0 ? first : undefined} className={`nxs-btn ${i === 0 ? "primary" : ""}`} onClick={() => onPlay(v.primary)}>Play</button>}
+          </div>
+        ))}
+        <div style={{ display: "flex", justifyContent: "flex-end" }}><button className="nxs-btn" aria-label="Close" onClick={onClose}>Close</button></div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A choice that a controller can make: a button that opens a panel of
+ * options (native drop-downs keep the arrow keys and trap the D-pad).
+ */
+function Pick({ label, value, options, onChange }) {
+  const [open, setOpen] = useState(false);
+  const first = useRef(null);
+  useEffect(() => { if (!open) return undefined; first.current?.focus(); const k = (e) => { if (e.key === "Escape") setOpen(false); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [open]);
+  const cur = options.find(([v]) => v === value) ?? options[0];
+  return (
+    <>
+      <button className="nxs-sel" aria-haspopup="dialog" aria-label={`${label}: ${cur[1]}`} onClick={() => setOpen(true)}>{cur[1]} ▾</button>
+      {open && (
+        <div className="nxs-sheet-wrap" onClick={() => setOpen(false)}>
+          <div className="nxs-sheet nxa" role="dialog" aria-modal="true" aria-label={label} data-gpnav-scope onClick={(e) => e.stopPropagation()}>
+            <h3>{label}</h3>
+            <div className="nxs-opts">
+              {options.map(([v, t], i) => <button key={v || "any"} ref={v === value || (i === 0 && !options.some(([x]) => x === value)) ? first : undefined} className="nxs-chip" aria-pressed={v === value} onClick={() => { onChange(v); setOpen(false); }}>{t}</button>)}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}><button className="nxs-btn" aria-label="Close" onClick={() => setOpen(false)}>Close</button></div>
+          </div>
+        </div>
       )}
+    </>
+  );
+}
+
+/** Typing with a controller: a letter grid that only needs the D-pad and A. */
+export function ScreenKeyboard({ value, onChange, onClose }) {
+  const [v, setV] = useState(value);
+  const first = useRef(null);
+  useEffect(() => { first.current?.focus(); }, []);
+  const keys = "1234567890QWERTYUIOPASDFGHJKL'ZXCVBNM-:.".split("");
+  const set = (t) => { setV(t); onChange(t); };
+  return (
+    <div className="nxs-sheet-wrap" onClick={onClose}>
+      <div className="nxs-sheet nxa" role="dialog" aria-modal="true" aria-label="Search keyboard" data-gpnav-scope onClick={(e) => e.stopPropagation()}>
+        <h3>Search</h3>
+        <div className="nxs-kbv" aria-live="polite">{v || <span style={{ opacity: .4 }}>Type a game's name</span>}</div>
+        <div className="nxs-kb">
+          {keys.map((k, i) => <button key={k} ref={i === 10 ? first : undefined} onClick={() => set(v + k.toLowerCase())}>{k}</button>)}
+          <button className="wide" onClick={() => set(v + " ")}>Space</button>
+          <button className="wide" onClick={() => set(v.slice(0, -1))}>⌫ Delete</button>
+          <button className="wide" onClick={() => set("")}>Clear</button>
+          <button aria-label="Close" onClick={onClose}>✓</button>
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-end" }}><button className="nxs-btn primary" onClick={onClose}>Done</button></div>
+      </div>
     </div>
   );
 }
 
 export function GameShelf({ games = [], platform = null, loading = false, onSelect }) {
+  const groups = useGroups(games);
+  const meta = useMeta();
+  const { ids: favIds } = useFavourites();
   const [system, setSystem] = useState(() => platform ?? store.get("nx_shelf_system", ""));
   const [sort, setSort] = useState(() => store.get("nx_shelf_sort", "az"));
+  const [view, setView] = useState(() => store.get("nx_shelf_view", "grid"));
+  const [genre, setGenre] = useState("");
+  const [players, setPlayers] = useState("");
+  const [onlyHere, setOnlyHere] = useState(() => store.get("nx_shelf_here", "") === "1");
   const [query, setQuery] = useState("");
-  const q = useDeferredValue(query.trim().toLowerCase());
+  const q = useDeferredValue(query.trim());
   const [limit, setLimit] = useState(240);
   const [atLetter, setAtLetter] = useState("");
+  const [sheet, setSheet] = useState(null);
+  const [kb, setKb] = useState(false);
+  const [busy, setBusy] = useState("");
   const root = useRef(null);
 
   useEffect(() => { if (platform) setSystem(platform); }, [platform]);
-  useEffect(() => { store.set("nx_shelf_system", system); store.set("nx_shelf_sort", sort); }, [system, sort]);
+  useEffect(() => { store.set("nx_shelf_system", system); store.set("nx_shelf_sort", sort); store.set("nx_shelf_view", view); store.set("nx_shelf_here", onlyHere ? "1" : ""); }, [system, sort, view, onlyHere]);
+
+  const isFav = (x) => x.ids.some((id) => favIds.has(id));
+  const facts = (x) => factsOf(meta, x.primary);
 
   const systems = useMemo(() => {
     const n = new Map();
-    for (const g of games) n.set(g.platform, (n.get(g.platform) ?? 0) + 1);
+    for (const x of groups) n.set(x.platform, (n.get(x.platform) ?? 0) + 1);
     return [...n.entries()].sort((a, b) => b[1] - a[1]);
-  }, [games]);
-  const recent = useMemo(() => games.filter(played).length, [games]);
-  const multiCount = useMemo(() => games.filter(isPlayTogetherGame).length, [games]);
+  }, [groups]);
+  const genres = useMemo(() => {
+    if (!meta) return [];
+    const n = new Map();
+    for (const x of groups) for (const g of facts(x)?.genres ?? []) n.set(g, (n.get(g) ?? 0) + 1);
+    return [...n.entries()].filter(([, c]) => c >= 3).sort((a, b) => b[1] - a[1]);
+  }, [groups, meta]);
+  const recentN = useMemo(() => groups.filter((x) => x.lastPlayed).length, [groups]);
+  const multiN = useMemo(() => groups.filter((x) => isPlayTogetherGame(x.primary)).length, [groups]);
+  const favN = useMemo(() => groups.filter(isFav).length, [groups, favIds]);
 
   const list = useMemo(() => {
-    let l = games;
-    if (system === "@recent") l = l.filter(played);
-    else if (system === "@splitscreen" || system === "@playtogether") l = l.filter(isPlayTogetherGame);
-    else if (system) l = l.filter((g) => g.platform === system);
-    if (q) l = l.filter((g) => String(g.title).toLowerCase().includes(q) || sysName(g.platform).toLowerCase().includes(q));
+    let l = groups;
+    if (system === "@recent") l = l.filter((x) => x.lastPlayed);
+    else if (system === "@fav") l = l.filter(isFav);
+    else if (system === "@splitscreen" || system === "@playtogether") l = l.filter((x) => isPlayTogetherGame(x.primary));
+    else if (system) l = l.filter((x) => x.platform === system);
+    if (genre) l = l.filter((x) => (facts(x)?.genres ?? []).includes(genre));
+    if (players === "2") l = l.filter((x) => (facts(x)?.players ?? 0) >= 2 || isPlayTogetherGame(x.primary));
+    if (players === "4") l = l.filter((x) => (facts(x)?.players ?? 0) >= 4);
+    if (players === "coop") l = l.filter((x) => facts(x)?.coop === 1);
+    if (onlyHere) l = l.filter((x) => readiness(x.platform).tone !== "no");
+    if (q) {
+      const scored = [];
+      for (const x of l) { const s = matchScore(x.title, q, `${sysName(x.platform)} ${(facts(x)?.genres ?? []).join(" ")}`); if (s) scored.push([s, x]); }
+      scored.sort((a, b) => b[0] - a[0] || byTitle(a[1], b[1]));
+      return scored.map(([, x]) => x);
+    }
     l = [...l];
-    if (sort === "recent" || system === "@recent") l.sort((a, b) => played(b) - played(a) || String(a.title).localeCompare(String(b.title)));
-    else if (sort === "most") l.sort((a, b) => (b.playtime ?? 0) - (a.playtime ?? 0) || String(a.title).localeCompare(String(b.title)));
-    else l.sort((a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: "base", numeric: true }));
+    if (sort === "recent" || system === "@recent") l.sort((a, b) => b.lastPlayed - a.lastPlayed || byTitle(a, b));
+    else if (sort === "most") l.sort((a, b) => b.playtime - a.playtime || byTitle(a, b));
+    else if (sort === "added") l.sort((a, b) => b.addedAt - a.addedAt || byTitle(a, b));
+    else if (sort === "year") l.sort((a, b) => (facts(b)?.year ?? 0) - (facts(a)?.year ?? 0) || byTitle(a, b));
+    else l.sort(byTitle);
     return l;
-  }, [games, system, sort, q]);
+  }, [groups, system, sort, q, genre, players, onlyHere, meta, favIds]);
 
-  // The first screens at once, the rest on the next idle moment.
+  const hints = useMemo(() => (q && !list.length ? suggest(groups.map((x) => x.title), q) : []), [q, list.length, groups]);
+
   useEffect(() => {
     setLimit(240);
     if (list.length <= 240) return;
@@ -113,72 +244,111 @@ export function GameShelf({ games = [], platform = null, loading = false, onSele
     return () => (window.cancelIdleCallback ?? clearTimeout)(id);
   }, [list]);
 
-  const grouped = sort === "az" && system !== "@recent";
+  const lettered = sort === "az" && !q && system !== "@recent";
   const sections = useMemo(() => {
     const shown = list.slice(0, limit);
-    if (!grouped) return [["", shown]];
+    if (!lettered) return [["", shown]];
     const m = new Map();
-    for (const g of shown) { const k = letterOf(g.title); if (!m.has(k)) m.set(k, []); m.get(k).push(g); }
+    for (const x of shown) { const k = letterOf(x.title); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
     return [...m.entries()];
-  }, [list, limit, grouped]);
-  const letters = useMemo(() => (grouped ? [...new Set(list.map((g) => letterOf(g.title)))] : []), [list, grouped]);
+  }, [list, limit, lettered]);
+  const letters = useMemo(() => (lettered ? [...new Set(list.map((x) => letterOf(x.title)))] : []), [list, lettered]);
 
+  async function play(g) {
+    setSheet(null);
+    setBusy(g.id);
+    try { onSelect?.(await withFacts(g)); } finally { setBusy(""); }
+  }
+  function lucky() {
+    const x = surprise(list.length ? list : groups, meta);
+    if (x) play(x.primary);
+  }
   function jump(l) {
     setLimit(Infinity);
     setAtLetter(l);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const head = root.current?.querySelector(`[data-letter="${l}"]`);
       head?.scrollIntoView({ block: "start", behavior: "instant" });
-      // A controller lands on that letter's first game.
       const first = head?.nextElementSibling?.querySelector("[data-gameid]");
       if (first && document.querySelector(".nx-controller-focus")) { document.querySelectorAll(".nx-controller-focus").forEach((x) => x.classList.remove("nx-controller-focus")); first.classList.add("nx-controller-focus"); first.focus({ preventScroll: true }); }
     }));
   }
+  const chip = (id, label, n, cls = "") => (
+    <button key={id} className={`nxs-chip ${cls}`} aria-pressed={system === id} onClick={() => setSystem(system === id && id ? "" : id)}>{label}{n != null && <b>{n.toLocaleString()}</b>}</button>
+  );
+  const sub = (x) => {
+    const f = facts(x);
+    const bits = [sysName(x.platform)];
+    if (f?.year) bits.push(f.year);
+    if (x.versions.length > 1) bits.push(`${x.versions.length} versions`);
+    else if (x.discs > 1) bits.push(`${x.discs} discs`);
+    return bits.join(" · ");
+  };
 
   return (
     <div className="nxs" ref={root}>
       <style>{CSS}</style>
       <div className="nxs-top">
-        <input className="nxs-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)}
-          placeholder={loading ? "Loading games…" : `Search ${games.length.toLocaleString()} games`} aria-label="Search games" />
-        <select className="nxs-sort" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
-          <option value="az">A–Z</option>
-          <option value="recent">Recently played</option>
-          <option value="most">Most played</option>
-        </select>
-        <span className="nxs-count">{list.length.toLocaleString()} shown</span>
+        <div className="nxs-sbox">
+          <input className="nxs-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+            placeholder={loading ? "Loading games…" : `Search ${groups.length.toLocaleString()} games`} aria-label="Search games" />
+          <button className="nxs-ico" aria-label="On-screen keyboard" title="On-screen keyboard (for controllers)" onClick={() => setKb(true)}>⌨</button>
+        </div>
+        <Pick label="Sort" value={sort} onChange={setSort} options={[["az", "A–Z"], ["recent", "Recently played"], ["most", "Most played"], ["added", "Recently added"], ...(meta ? [["year", "Release year"]] : [])]} />
+        <button className="nxs-ico" aria-pressed={view === "grid"} aria-label="Large covers" title="Large covers" onClick={() => setView("grid")}>▦</button>
+        <button className="nxs-ico" aria-pressed={view === "compact"} aria-label="Small covers" title="Small covers" onClick={() => setView("compact")}>▩</button>
+        <button className="nxs-ico" aria-pressed={view === "list"} aria-label="List" title="List" onClick={() => setView("list")}>☰</button>
+        <span className="nxs-count">{list.length.toLocaleString()} game{list.length === 1 ? "" : "s"}</span>
       </div>
-      <div className="nxs-chips" role="group" aria-label="Systems">
-        <button className="nxs-chip" aria-pressed={!system} onClick={() => setSystem("")}>All<b>{games.length.toLocaleString()}</b></button>
-        {multiCount > 0 && (
-          <button className="nxs-chip" data-special="split" aria-pressed={system === "@splitscreen" || system === "@playtogether"} onClick={() => setSystem(system === "@playtogether" || system === "@splitscreen" ? "" : "@playtogether")}>
-            👥 Play Together<b>{multiCount.toLocaleString()}</b>
-          </button>
+      <div className="nxs-chips" role="group" aria-label="Show">
+        {chip("", "All", groups.length)}
+        {favN > 0 && chip("@fav", "♥ Favourites", favN)}
+        {recentN > 0 && chip("@recent", "Recently played", recentN)}
+        {multiN > 0 && chip("@playtogether", "👥 Play Together", multiN, "mp")}
+        {systems.map(([p, n]) => chip(p, sysName(p), n))}
+      </div>
+      <div className="nxs-top">
+        {genres.length > 0 && (
+          <Pick label="Genre" value={genre} onChange={setGenre} options={[["", "Any genre"], ...genres.map(([g, n]) => [g, `${g} (${n})`])]} />
         )}
-        {recent > 0 && <button className="nxs-chip" aria-pressed={system === "@recent"} onClick={() => setSystem("@recent")}>Recently played<b>{recent}</b></button>}
-        {systems.map(([p, n]) => (
-          <button key={p} className="nxs-chip" aria-pressed={system === p} onClick={() => setSystem(p)}>{sysName(p)}<b>{n}</b></button>
-        ))}
+        {meta && (
+          <Pick label="Players" value={players} onChange={setPlayers} options={[["", "Any players"], ["2", "2 or more players"], ["4", "4 or more players"], ["coop", "Co-operative"]]} />
+        )}
+        <button className="nxs-chip" aria-pressed={onlyHere} onClick={() => setOnlyHere(!onlyHere)}>Plays on this device</button>
+        <button className="nxs-chip fun" onClick={lucky} disabled={!groups.length}>🎲 Surprise me</button>
       </div>
-      {letters.length > 6 && !q && (
+      {letters.length > 6 && (
         <div className="nxs-letters" role="group" aria-label="Jump to letter">
           {letters.map((l) => <button key={l} className="nxs-letter" aria-current={atLetter === l} onClick={() => jump(l)}>{l}</button>)}
         </div>
       )}
-      {!list.length && <p className="nxs-empty">{loading ? "Loading games…" : q ? `No game matches “${query}”.` : "No games here yet."}</p>}
-      {sections.map(([l, gs]) => (
+      {!list.length && (
+        <div className="nxs-empty">
+          <p>{loading ? "Loading games…" : q ? `No game matches “${query}”.` : "No games here with these choices."}</p>
+          {hints.length > 0 && <p className="nxs-sugg">Did you mean{hints.map((h) => <button key={h} onClick={() => setQuery(h)}>{h}</button>)}?</p>}
+          {!q && (genre || players || onlyHere || system) && <button className="nxs-btn" onClick={() => { setGenre(""); setPlayers(""); setOnlyHere(false); setSystem(""); }}>Show all games</button>}
+        </div>
+      )}
+      {sections.map(([l, xs]) => (
         <React.Fragment key={l || "all"}>
           {l && <h3 className="nxs-head" data-letter={l}>{l}</h3>}
-          <div className="nxs-grid">
-            {gs.map((g) => (
-              <button key={g.id} className="nxs-card" data-gameid={g.id} onClick={() => onSelect?.(g)} title={`${g.title} (${sysName(g.platform)})`}>
-                <Cover g={g} />
-                <span className="nxs-title">{g.title}</span>
-              </button>
+          <div className={`nxs-grid ${view}`}>
+            {xs.map((x) => (
+              <div key={x.key} className="nxs-cell">
+                <button className="nxs-card" data-gameid={x.primary.id} aria-busy={busy === x.primary.id}
+                  onClick={() => (x.versions.length > 1 || x.discs > 1 ? setSheet(x) : play(x.primary))}
+                  title={`${x.title} (${sysName(x.platform)})`}>
+                  <Cover x={x} fav={isFav(x)} />
+                  <span className="nxs-title">{x.title}</span>
+                  <span className="nxs-sub">{sub(x)}</span>
+                </button>
+              </div>
             ))}
           </div>
         </React.Fragment>
       ))}
+      {sheet && <VersionsSheet x={sheet} onPlay={play} onClose={() => setSheet(null)} />}
+      {kb && <ScreenKeyboard value={query} onChange={setQuery} onClose={() => setKb(false)} />}
     </div>
   );
 }

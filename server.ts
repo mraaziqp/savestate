@@ -38,6 +38,8 @@ import { createPayfast } from "./server/payfast.ts";
 import { createBilling } from "./server/billing.ts";
 import { createGaming } from "./server/gaming.ts";
 import { systemById } from "./web-src/app/systems.js";
+import { displayTitle as gameDisplayTitle, metaKey as gameMetaKey } from "./web-src/app/gamelib.js";
+import { coverUrlFor, factsFor, liteIndex } from "./server/game-meta.ts";
 import { norm as normSystem } from "./web-src/app/devices.js";
 import { createDrives } from "./server/drives.ts";
 import { createVideoPrep } from "./server/videoprep.ts";
@@ -1700,7 +1702,60 @@ async function ensureArtDir() {
 }
 
 /** Download boxart from libretro thumbnails repo. Returns local serve URL or null. */
-async function fetchAndSaveArt(gameId: string, title: string, platform: string): Promise<string | null> {
+/** Downloads a cover into the art cache (as the finder does). */
+async function saveArtFromUrl(gameId: string, url: string): Promise<string | null> {
+  try {
+    if (!/^https:\/\/(?:thumbnails\.libretro\.com|images\.launchbox-app\.com)\//.test(url)) return null;
+    const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) return null;
+    const original = Buffer.from(await r.arrayBuffer());
+    if (original.byteLength < 300) return null;
+    await ensureArtDir();
+    const dest = path.join(ART_DIR, `${gameId}.png`);
+    try {
+      const sharp = (await import("sharp")).default;
+      const compressed = await sharp(original).resize({ height: 640, withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
+      await writeFile(dest, compressed.byteLength < original.byteLength ? compressed : original);
+    } catch { await writeFile(dest, original); }
+    return `/api/art/${gameId}`;
+  } catch { return null; }
+}
+
+// Covers found only by a loose title match, waiting for the owner to accept
+// or reject them (/api/games/art-review). id -> suggestion.
+type ArtSuggestion = { url: string; name: string; score: number; title: string; at?: number };
+const ART_SUGGEST_FILE = path.join(PERSIST_DIR, "art-suggestions.json");
+let artSuggestions: Record<string, ArtSuggestion> | null = null;
+let artSuggestSave: NodeJS.Timeout | null = null;
+async function loadArtSuggestions(): Promise<Record<string, ArtSuggestion>> {
+  if (!artSuggestions) artSuggestions = await readFile(ART_SUGGEST_FILE, "utf8").then((t) => JSON.parse(t)).catch(() => ({}));
+  return artSuggestions!;
+}
+async function rememberArtSuggestion(id: string, s: ArtSuggestion) {
+  const all = await loadArtSuggestions();
+  all[id] = { ...s, at: Date.now() };
+  if (!artSuggestSave) artSuggestSave = setTimeout(() => { artSuggestSave = null; void writeFile(ART_SUGGEST_FILE, JSON.stringify(all)).catch(() => {}); }, 3_000);
+}
+async function forgetArtSuggestion(id: string) {
+  const all = await loadArtSuggestions();
+  if (!(id in all)) return;
+  delete all[id];
+  await writeFile(ART_SUGGEST_FILE, JSON.stringify(all)).catch(() => {});
+}
+
+/**
+ * Finds a game's front cover and saves it in the art cache. Sources, surest
+ * first (2026-12-13 rework, docs/engineering/GAMING_LIBRARY_AUDIT.md):
+ *   1. libretro's thumbnails under the file's own name (No-Intro / Redump
+ *      names are what those thumbnails are called), then the tidied title
+ *      with the usual regions, then the system's thumbnail index;
+ *   2. the LaunchBox Games Database's front cover for an exact title match
+ *      on the same console (server/data/game-metadata.json);
+ *   3. a title screen or screenshot from libretro, only when no box exists.
+ * A cover found only by a loose word match is never assigned: it is kept as
+ * a suggestion the owner can accept (/api/games/art-review).
+ */
+async function fetchAndSaveArt(gameId: string, title: string, platform: string, relativePath = ""): Promise<string | null> {
   const platformKey = (platform ?? "").toLowerCase().trim();
   const system = LIBRETRO_SYSTEMS[platformKey] ?? LIBRETRO_SYSTEMS[platformKey.replace(/[^a-z0-9]/g, "")] ?? null;
   await ensureArtDir();
@@ -1760,10 +1815,40 @@ async function fetchAndSaveArt(gameId: string, title: string, platform: string):
   const bare = bareRomTitle(title);
   const shortTitle = title.split(/ [-:] /)[0].trim();
   const regions = ["", " (USA)", " (Europe)", " (World)", " (Japan)"];
+  // The file's own name ("Tetrisphere (USA).z64" -> "Tetrisphere (USA)") is
+  // exactly what libretro's thumbnail is called for No-Intro and Redump sets;
+  // the stored title often carries GoodTools codes ("Tetrisphere U !").
+  const libGame = { title, platform, relativePath };
+  const stem = path.basename(String(relativePath ?? "").replace(/\\/g, "/")).replace(/\.[a-z0-9]{1,5}$/i, "");
+  const tidy = relativePath ? gameDisplayTitle(libGame) : "";
+  const fromFile = /\((?:USA|Europe|World|Japan|[A-Z][a-z]+(?:, [A-Z][a-z]+)*)\)/.test(stem) ? stem : "";
+  const titles = [tidy, title, bare, shortTitle].filter((t, i, a) => t && a.indexOf(t) === i);
 
-  // Priority order: Named_Boxarts → Named_Snaps → Named_Titles
-  for (const category of ["Named_Boxarts", "Named_Snaps", "Named_Titles"]) {
-    for (const baseTitle of [title, bare, shortTitle].filter((t, i, a) => t && a.indexOf(t) === i)) {
+  // 1. Box art: the file's name, then the titles with the usual regions.
+  if (fromFile) { const r = await tryLibretro(fromFile, "Named_Boxarts"); if (r) return r; }
+  for (const baseTitle of titles) {
+    for (const region of regions) {
+      const result = await tryLibretro(baseTitle + region, "Named_Boxarts");
+      if (result) return result;
+    }
+  }
+  {
+    const index = await getLibretroIndex(system, "Named_Boxarts");
+    for (const baseTitle of index ? titles : []) {
+      const hit = index!.get(normaliseArtTitle(baseTitle));
+      if (!hit) continue;
+      const found = await tryUrl(`https://thumbnails.libretro.com/${encodeURIComponent(system)}/Named_Boxarts/${encodeURIComponent(hit)}`);
+      if (found) return found;
+    }
+  }
+  // 2. LaunchBox's front cover for the same game on the same console.
+  if (relativePath) {
+    const lb = await coverUrlFor(gameMetaKey(libGame)).catch(() => null);
+    if (lb) { const found = await tryUrl(lb); if (found) return found; }
+  }
+  // 3. No box anywhere: a title screen or screenshot beats a drawn cover.
+  for (const category of ["Named_Titles", "Named_Snaps"]) {
+    for (const baseTitle of titles) {
       for (const region of regions) {
         const result = await tryLibretro(baseTitle + region, category);
         if (result) return result;
@@ -1782,10 +1867,10 @@ async function fetchAndSaveArt(gameId: string, title: string, platform: string):
   // So: fetch the directory listing once per system, normalise every entry to
   // its bare title, and look ours up. One extra request per system, cached for
   // the process lifetime, then every subsequent lookup is free.
-  for (const category of ["Named_Boxarts", "Named_Snaps", "Named_Titles"]) {
+  for (const category of ["Named_Titles", "Named_Snaps"]) {
     const index = await getLibretroIndex(system, category);
     if (!index) continue;
-    for (const baseTitle of [title, bare, shortTitle].filter((t, i, a) => t && a.indexOf(t) === i)) {
+    for (const baseTitle of titles) {
       const hit = index.get(normaliseArtTitle(baseTitle));
       if (!hit) continue;
       const found = await tryUrl(
@@ -1817,9 +1902,14 @@ async function fetchAndSaveArt(gameId: string, title: string, platform: string):
       if (/\((beta|proto|demo|sample|taikenban)/i.test(file)) score -= 0.05;
       if (score > bestScore) { bestScore = score; best = file; }
     }
+    // A loose match is a suggestion, not an answer: about one in four of
+    // these was another game's cover (2026-10-14 measurement). The owner
+    // accepts or rejects it on the art review page.
     if (best && bestScore >= 0.75) {
-      const found = await tryUrl(`https://thumbnails.libretro.com/${encodeURIComponent(system)}/Named_Boxarts/${encodeURIComponent(best)}`);
-      if (found) return found;
+      await rememberArtSuggestion(gameId, {
+        url: `https://thumbnails.libretro.com/${encodeURIComponent(system)}/Named_Boxarts/${encodeURIComponent(best)}`,
+        name: best.replace(/\.png$/i, ""), score: Math.round(bestScore * 100) / 100, title,
+      });
     }
   }
 
@@ -4552,7 +4642,9 @@ async function startServer() {
     await new Promise(r => setTimeout(r, 20_000));
     const CONCURRENCY = 3;
     const batchSize = 50;
-    const missFile = path.join(PERSIST_DIR, "art-misses.json");
+    // -v2: the finder learned file names and LaunchBox covers (2026-12-13), so
+    // games it missed before get one more look.
+    const missFile = path.join(PERSIST_DIR, "art-misses-v2.json");
     const missAt: Record<string, number> = await readFile(missFile, "utf8").then((t) => JSON.parse(t)).catch(() => ({}));
     const WEEK = 7 * 24 * 3600_000;
     const unfetchable = new Set<string>(Object.entries(missAt).filter(([, at]) => Date.now() - at < WEEK).map(([id]) => id));
@@ -4567,7 +4659,7 @@ async function startServer() {
       try {
         const skip = [...unfetchable];
         const r = await pool.query(
-          `SELECT id, title, platform FROM games WHERE (box_art IS NULL OR box_art='')
+          `SELECT id, title, platform, relative_path FROM games WHERE (box_art IS NULL OR box_art='')
            AND platform IS NOT NULL AND platform != '' AND platform != 'unknown'
            ${skip.length ? 'AND NOT (id = ANY($2))' : ''}
            ORDER BY id LIMIT $1`,
@@ -4593,7 +4685,7 @@ async function startServer() {
         for (let i = 0; i < r.rows.length; i += CONCURRENCY) {
           const chunk = r.rows.slice(i, i + CONCURRENCY);
           const results = await Promise.all(
-            chunk.map(game => fetchAndSaveArt(game.id, game.title, game.platform).catch(() => null)
+            chunk.map(game => fetchAndSaveArt(game.id, game.title, game.platform, game.relative_path ?? "").catch(() => null)
               .then(artUrl => ({ game, artUrl })))
           );
           for (const { game, artUrl } of results) {
@@ -7232,7 +7324,7 @@ async function startServer() {
         log("INFO", `🖼️ Local art found: "${game.title}"`, "art");
       } else {
         // Priority 2: Fetch from LibretroThumbnails (fire-and-forget with better retry)
-        fetchAndSaveArt(gameId, String(game.title), platform).then(async (artUrl) => {
+        fetchAndSaveArt(gameId, String(game.title), platform, String((game as any).relative_path ?? (game as any).relativePath ?? "")).then(async (artUrl) => {
           if (!artUrl) return;
           if (dbConnected && pool) {
             await pool.query("UPDATE games SET box_art=$1, updated_at=NOW() WHERE id=$2", [artUrl, gameId]).catch(() => {});
@@ -7880,6 +7972,77 @@ async function startServer() {
   });
 
   // ── Now Playing ───────────────────────────────────────────────
+  // ── Game facts and covers (Gaming pages, 2026-12-13) ─────────────────────
+  // Genres, year, players and publisher for the whole library in one small
+  // answer (no descriptions: those come per game below). The library's
+  // grouping (web-src/app/gamelib.js metaKey) names the keys.
+  app.get("/api/games/meta", async (req, res) => {
+    const idx = await liteIndex().catch(() => null);
+    if (!idx) return res.json({ builtAt: null, source: null, games: {} });
+    const tag = `"meta-${idx.builtAt}"`;
+    res.setHeader("ETag", tag);
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    if (req.headers["if-none-match"] === tag) return res.status(304).end();
+    res.type("application/json").send(idx.body);
+  });
+  // One game's facts, with its description, for the game page.
+  app.get("/api/games/meta/facts", async (req, res) => {
+    const key = String(req.query.key ?? "");
+    if (!/^[a-z0-9]{1,20}\|[a-z0-9 ]{1,200}$/.test(key)) return res.status(400).json({ error: "Invalid key" });
+    const f = await factsFor(key).catch(() => null);
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    if (!f) return res.json({ found: false });
+    res.json({ found: true, source: "LaunchBox Games Database", year: f.y ?? null, genres: f.g ?? [], developer: f.dev ?? null, publisher: f.pub ?? null,
+      description: f.d ?? null, maxPlayers: f.mp ?? null, cooperative: f.co === 1 ? true : f.co === 0 ? false : null });
+  });
+
+  // Covers for the owner to check: suggestions from loose title matches
+  // (never put on a game without the owner's yes), and how many games still
+  // have no cover. Owner only (server/access.ts).
+  app.get("/api/games/art-review", async (_req, res) => {
+    const sugg = await loadArtSuggestions();
+    const ids = Object.keys(sugg);
+    let titles: Record<string, { title: string; platform: string }> = {};
+    let missing: { id: string; title: string; platform: string }[] = [];
+    if (dbConnected && pool) {
+      if (ids.length) {
+        const r = await pool.query("SELECT id, title, platform FROM games WHERE id = ANY($1)", [ids]).catch(() => null);
+        for (const row of r?.rows ?? []) titles[row.id] = { title: gameDisplayTitle({ title: row.title, platform: row.platform, relativePath: "" }), platform: row.platform };
+      }
+      const r2 = await pool.query("SELECT id, title, platform, relative_path FROM games WHERE (box_art IS NULL OR box_art = '') AND relative_path <> '' ORDER BY platform, title LIMIT 500").catch(() => null);
+      missing = (r2?.rows ?? []).map((row: any) => ({ id: row.id, title: gameDisplayTitle({ title: row.title, platform: row.platform, relativePath: row.relative_path }), platform: row.platform }));
+    }
+    res.json({
+      progress: { ...artProgress },
+      suggestions: ids.filter((id) => titles[id]).map((id) => ({ id, ...titles[id], suggestion: sugg[id].name, score: sugg[id].score, image: sugg[id].url })),
+      missing,
+    });
+  });
+  app.post("/api/games/art-review/:id/:verdict", async (req, res) => {
+    const id = String(req.params.id).replace(/[^a-zA-Z0-9_-]/g, "");
+    const verdict = String(req.params.verdict);
+    if (verdict === "reject") { await forgetArtSuggestion(id); return res.json({ ok: true }); }
+    if (verdict === "accept") {
+      const s = (await loadArtSuggestions())[id];
+      if (!s) return res.status(404).json({ error: "No suggestion for this game" });
+      const saved = await saveArtFromUrl(id, s.url);
+      if (!saved) return res.status(502).json({ error: "Couldn't download that cover. Try again later." });
+      if (dbConnected && pool) await pool.query("UPDATE games SET box_art=$1, updated_at=NOW() WHERE id=$2", [saved, id]).catch(() => {});
+      await forgetArtSuggestion(id);
+      return res.json({ ok: true, art: saved });
+    }
+    // A wrong cover: drop the cached picture so the next view looks again
+    // (the finder no longer takes loose matches, so it won't pick the same
+    // wrong one). Only the cached image goes; the game and its file stay.
+    if (verdict === "reset") {
+      for (const ext of [".png", ".jpg", ".jpeg"]) await unlink(path.join(ART_DIR, id + ext)).catch(() => {});
+      for (const f of await readdir(ART_SMALL_DIR).catch(() => [] as string[])) if (f.startsWith(id + ".")) await unlink(path.join(ART_SMALL_DIR, f)).catch(() => {});
+      if (dbConnected && pool) await pool.query("UPDATE games SET box_art='', updated_at=NOW() WHERE id=$1", [id]).catch(() => {});
+      return res.json({ ok: true });
+    }
+    res.status(400).json({ error: "accept, reject or reset" });
+  });
+
   app.get("/api/games/now-playing", (_req, res) => {
     const running = [...runningEmulatorPids.entries()].map(([game_id, s]) => ({
       game_id,
@@ -8329,7 +8492,7 @@ async function startServer() {
         added.push(rowToGame(game));
 
         // Async art fetch — don't block the scan
-        fetchAndSaveArt(game.id, game.title, game.platform).then(async (artUrl) => {
+        fetchAndSaveArt(game.id, game.title, game.platform, String((game as any).relative_path ?? (game as any).relativePath ?? "")).then(async (artUrl) => {
           if (!artUrl) return;
           if (dbConnected && pool) {
             await pool.query("UPDATE games SET box_art=$1, updated_at=NOW() WHERE id=$2", [artUrl, game.id]).catch(() => {});
@@ -21439,7 +21602,7 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
             }
             log("INFO", `🖼️ Local art found for client uploaded: "${game.title}"`, "art");
           } else {
-            const artUrl = await fetchAndSaveArt(gameId, String(game.title), platform).catch(() => null);
+            const artUrl = await fetchAndSaveArt(gameId, String(game.title), platform, String((game as any).relative_path ?? (game as any).relativePath ?? "")).catch(() => null);
             if (artUrl) {
               if (dbConnected && pool) {
                 await pool.query("UPDATE games SET box_art=$1, updated_at=NOW() WHERE id=$2", [artUrl, gameId]).catch(() => {});
@@ -21514,7 +21677,7 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
     const ssePayload = JSON.stringify({ type: "new-rom-detected", game: rowToGame(game) });
     sseClients.forEach((c) => { try { c.write(`data: ${ssePayload}\n\n`); } catch { sseClients.delete(c); } });
     void (async () => {
-      const art = (await findLocalGameArt(dest, gameId).catch(() => null)) || (await fetchAndSaveArt(gameId, title, platform).catch(() => null));
+      const art = (await findLocalGameArt(dest, gameId).catch(() => null)) || (await fetchAndSaveArt(gameId, title, platform, dest).catch(() => null));
       if (!art) return;
       if (dbConnected && pool) await pool.query("UPDATE games SET box_art=$1, updated_at=NOW() WHERE id=$2", [art, gameId]).catch(() => {});
       else { const g = mem.games.find((x) => x.id === gameId); if (g) (g as any).boxArt = art; }
@@ -21988,6 +22151,7 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
 </svg>`;
   }
 
+  const artViewMisses = new Map<string, number>();
   app.get("/api/art/:gameId", async (req, res) => {
     const id = req.params.gameId.replace(/[^a-zA-Z0-9_-]/g, "");
     await ensureArtDir();
@@ -22016,20 +22180,24 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
     }
     // Art file missing — trigger a background fetch so the next browser request returns real art.
     // artFetchInProgress prevents duplicate concurrent fetches when many cards load at once.
-    if (!artFetchInProgress.has(id)) {
+    // A game looked up in the last day without luck isn't looked up again on
+    // every view: each lookup is dozens of requests to the thumbnail servers.
+    const missedAt = artViewMisses.get(id) ?? 0;
+    if (!artFetchInProgress.has(id) && Date.now() - missedAt > 24 * 3600_000) {
       artFetchInProgress.add(id);
       setImmediate(async () => {
         try {
-          let title = "", platform = "";
+          let title = "", platform = "", rel = "";
           if (dbConnected && pool) {
-            const r = await pool.query("SELECT title, platform FROM games WHERE id=$1", [id]);
-            if (r.rows.length) { title = r.rows[0].title; platform = r.rows[0].platform; }
+            const r = await pool.query("SELECT title, platform, relative_path FROM games WHERE id=$1", [id]);
+            if (r.rows.length) { title = r.rows[0].title; platform = r.rows[0].platform; rel = r.rows[0].relative_path ?? ""; }
           } else {
             const g = mem.games.find((g) => g.id === id);
-            if (g) { title = g.title; platform = g.platform; }
+            if (g) { title = g.title; platform = g.platform; rel = (g as any).relativePath ?? ""; }
           }
           if (!title) return;
-          const artUrl = await fetchAndSaveArt(id, title, platform);
+          const artUrl = await fetchAndSaveArt(id, title, platform, rel);
+          if (!artUrl) { artViewMisses.set(id, Date.now()); if (artViewMisses.size > 20000) artViewMisses.clear(); }
           if (artUrl) {
             if (dbConnected && pool) {
               await pool.query("UPDATE games SET box_art=$1, updated_at=NOW() WHERE id=$2", [artUrl, id]).catch(() => {});
@@ -22080,19 +22248,19 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
   // ── Fetch art for a single game ───────────────────────────────
   app.post("/api/games/:id/fetch-art", async (req, res) => {
     const { id } = req.params;
-    let title = "", platform = "unknown";
+    let title = "", platform = "unknown", rel = "";
     if (dbConnected && pool) {
       try {
-        const r = await pool.query("SELECT title, platform FROM games WHERE id=$1", [id]);
-        if (r.rows.length) { title = r.rows[0].title; platform = r.rows[0].platform; }
+        const r = await pool.query("SELECT title, platform, relative_path FROM games WHERE id=$1", [id]);
+        if (r.rows.length) { title = r.rows[0].title; platform = r.rows[0].platform; rel = r.rows[0].relative_path ?? ""; }
       } catch { /* fall through */ }
     } else {
       const g = mem.games.find((g) => g.id === id);
-      if (g) { title = g.title; platform = g.platform; }
+      if (g) { title = g.title; platform = g.platform; rel = (g as any).relativePath ?? ""; }
     }
     if (!title) return res.status(404).json({ error: "Game not found" });
 
-    const artUrl = await fetchAndSaveArt(id, title, platform);
+    const artUrl = await fetchAndSaveArt(id, title, platform, rel);
     if (!artUrl) return res.json({ success: false, message: "Art not found in libretro thumbnails" });
 
     if (dbConnected && pool) {
@@ -22231,7 +22399,7 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
         
         // If no local art, fetch from remote
         if (!artUrl) {
-          artUrl = await fetchAndSaveArt(game.id, game.title, game.platform);
+          artUrl = await fetchAndSaveArt(game.id, game.title, game.platform, String((game as any).relative_path ?? (game as any).relativePath ?? ""));
         }
         
         if (!artUrl) {

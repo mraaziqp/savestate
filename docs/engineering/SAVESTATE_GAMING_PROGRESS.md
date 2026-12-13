@@ -58,3 +58,12 @@ scripts/test-gaming-registry.mjs (new), docs/engineering/*.
 3. Neo Geo / arcade on a GPL or BSD core (MAME Neo Geo subtarget; Geolith needs .neo sets the library doesn't have). Build on G: (C: has under 6 GB free). 32X stays on PicoDrive, free under option A (owner, 2026-12-10).
 4. GPL/AGPL source archives for each distributed core (clownmdemu is modified, so its patched source is required), linked from the app.
 5. Legal fixtures, Save Manager view, controller profiles (as before).
+
+## Library rebuild (2026-12-13, branch gaming/redesign, not deployed)
+
+- Audit: GAMING_LIBRARY_AUDIT.md. Tests: GAMING_LIBRARY_TEST_RESULTS.md.
+- Versions grouped in the app (web-src/app/gamelib.js), one card per game; versions picker; owner review in Admin.
+- Game facts from LaunchBox: `node scripts/build-game-metadata.mjs <folder with Metadata.xml>` writes server/data/game-metadata.json (git-ignored, generated; build-host.mjs ships it; copy it to the NAS with the server).
+- Covers: file-name lookups first, LaunchBox covers, loose matches wait for the owner.
+- New home, library filters and views, Help me pick, Surprise me, stuck-launch screen, recent launches log (this browser only).
+- Deploy needs: web build on live dist (next rev), server restart when nobody is streaming, NAS copy. Owner's approval first.
