@@ -585,6 +585,11 @@ shell = patch(shell, "key presses once", `function Sn(t){if(t.defaultPrevented)r
 // listener only knew the EmulatorJS player (2026-12-13). A game has the keys.
 shell = patch(shell, "sidebar keys leave games alone", `c=v=>{if(v.defaultPrevented||m(v.target)||window.__nxGameOpen||document.querySelector("#ejs-game-container,.nxe"))return;`,
   `c=v=>{if(v.defaultPrevented||m(v.target))return;`, `c=v=>{if(v.defaultPrevented||m(v.target)||window.__nxGameOpen||document.querySelector("#ejs-game-container,.nxe"))return;`);
+// The account menu (avatar, bottom of the sidebar) took the sidebar's width:
+// in the narrow icon sidebar its name, Account Settings, System & Info and
+// Sign Out were cut to one or two letters (2026-12-13). Its own width now.
+shell = patch(shell, "account menu own width", `"absolute bottom-full left-0 w-56 mb-2 rounded-2xl`,
+  `"absolute bottom-full left-0 right-0 mb-2 rounded-2xl`, `"absolute bottom-full left-0 w-56 mb-2 rounded-2xl`);
 shell = patch(shell, "controller keys leave games alone", `document.getElementById("ejs-game-container")||window.__nxGameOpen||document.querySelector(".nxe"))return;const r=`,
   `document.getElementById("ejs-game-container"))return;const r=`, `document.getElementById("ejs-game-container")||window.__nxGameOpen||document.querySelector(".nxe"))return;const r=`);
 
