@@ -24,8 +24,10 @@ export EMSCRIPTEN=$E/upstream/emscripten
 # emmake hands make Windows paths (G:\...\emcc.bat) that MSYS2's sh can't run:
 # make is called directly with Emscripten's tools by name instead.
 export PATH="$E/upstream/emscripten:$E/node/24.19.0_64bit:$E/python/3.13.3_64bit:$PATH:/c/Program Files/7-Zip:/c/Program Files/nodejs"
+EMAR_RSP="$(cd "$(dirname "$0")" && pwd)/emar-rsp.sh"
 export CC=emcc CXX=em++ LD=emcc AR=emar RANLIB=emranlib
-TOOLS="CC=emcc CXX=em++ LD=emcc AR=emar RANLIB=emranlib"
+# AR through a response file: FBNeo archives more objects than a Windows command line holds.
+TOOLS="CC=emcc CXX=em++ LD=emcc AR=$EMAR_RSP RANLIB=emranlib"
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$REPO/releases/cores/web"
@@ -58,7 +60,8 @@ for core in "$@"; do
   repo=$(field "$core" repo) || { echo "$core: not in EmulatorJS's cores.json"; fail=1; continue; }
   dir="$SRC/$core"
   if [ ! -d "$dir/.git" ]; then
-    git clone --depth 1 "$repo" "$dir" >>"$log" 2>&1 && git -C "$dir" submodule update --init --recursive >>"$log" 2>&1 \
+    # A broken optional submodule (mupen64plus: paraLLEl RSP's gnulib) does not stop the build.
+    { git clone --depth 1 "$repo" "$dir" >>"$log" 2>&1 && { git -C "$dir" submodule update --init --recursive >>"$log" 2>&1 || true; }; } \
       || { echo "$core: clone failed ($log)"; fail=1; continue; }
   fi
   commit=$(git -C "$dir" rev-parse HEAD)
