@@ -8,6 +8,7 @@ import { Img } from "./imagery.jsx";
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import { useStyles, Icon, goTab } from "./lib.jsx";
 import { isPlayTogetherGame } from "./Where.jsx";
+import { GameNav, handoff } from "./GameNav.jsx";
 import { useGroups, useMeta, factsOf, useFavourites, readiness, sysName, coverOf, withFacts, surprise, hasArt } from "./gamedata.js";
 
 const CSS = `
@@ -113,7 +114,7 @@ function HelpMePick({ groups, meta, genres, play, onClose }) {
   );
 }
 
-export function GamesHome({ games, loading, play: open, all, platform, kinds, recent: _recent, fresh: _fresh, setUp, setUpState, setUpText, scan, scanning }) {
+export function GamesHome({ games, loading, play: open, all, platform, kinds: _kinds, recent: _recent, fresh: _fresh, setUp, setUpState, setUpText, scan, scanning }) {
   useStyles();
   const groups = useGroups(games);
   const meta = useMeta();
@@ -142,6 +143,19 @@ export function GamesHome({ games, loading, play: open, all, platform, kinds, re
   const added = useMemo(() => [...retail].sort((a, b) => b.addedAt - a.addedAt).slice(0, 14), [retail]);
   const systems = useMemo(() => { const n = new Map(); for (const x of groups) n.set(x.platform, (n.get(x.platform) ?? 0) + 1); return [...n].sort((a, b) => b[1] - a[1]); }, [groups]);
   const genreNames = useMemo(() => genreRows.map(([g]) => g), [genreRows]);
+  // Every genre on file, for "Browse by genre" (opens the library filtered).
+  const genreAll = useMemo(() => {
+    if (!meta) return [];
+    const n = new Map();
+    for (const x of groups) for (const g of factsOf(meta, x.primary)?.genres ?? []) n.set(g, (n.get(g) ?? 0) + 1);
+    return [...n].filter(([, c]) => c >= 1).sort((a, b) => b[1] - a[1]).slice(0, 24);
+  }, [groups, meta]);
+  const two = (x) => isPlayTogetherGame(x.primary) || (factsOf(meta, x.primary)?.players ?? 0) > 1;
+  const counts = useMemo(() => ({ all: groups.length, fav: favs.length, recent: groups.filter((x) => x.lastPlayed).length, together: groups.filter(two).length }), [groups, favs, meta]);
+  const [tools, setTools] = useState(false);
+  // Open the full library, narrowed (GameNav handoff).
+  const open_ = (h) => { Object.assign(handoff, { system: "", query: "", genre: "", focus: false }, h); all(); };
+  const go = (id) => { if (id !== "browse") open_({ system: id === "all" ? "" : id }); };
 
   const top = featured;
   const f = top ? factsOf(meta, top.primary) : null;
@@ -153,12 +167,20 @@ export function GamesHome({ games, loading, play: open, all, platform, kinds, re
 
   return (
     <div className="nxa"><style>{CSS}</style><div className="gh">
+      <GameNav mode="browse" go={go} counts={counts} admin={admin} tools={tools} onTools={() => setTools(!tools)}
+        search={{ value: "", onChange: (v) => open_({ query: v, focus: true }), total: groups.length, loading }} />
+      {admin && tools && <div className="nxa-card">
+        <div className="nxa-row nxa-wrap"><button className="nxa-btn" disabled={scanning} onClick={scan}>{scanning ? <Icon name="spinner" /> : <Icon name="refresh" />} Scan for new games</button>
+          <button className="nxa-btn" disabled={setUpState === "checking"} onClick={setUp}>{setUpState === "checking" ? <Icon name="spinner" /> : <Icon name="chip" />} Install missing emulators</button>
+          <button className="nxa-btn" onClick={() => goTab("addgames")}><Icon name="plus" /> Add games</button>
+          <button className="nxa-btn" onClick={() => goTab("admin")}><Icon name="image" /> Covers and versions review</button></div>
+        {setUpText && <p className="nxa-dim" style={{ marginTop: 10 }} role="status">{setUpText}</p>}</div>}
       <section className="gh-hero nx-dark">
         <div className={`gh-bg${box ? " art" : ""}`} style={{ backgroundImage: `url("${box || "/assets/savestate/themes/arcade.webp"}")` }} aria-hidden="true" />
         <div className="gh-in"><div style={{ minWidth: 0 }}>
           {top && <div className="gh-eyebrow">{last ? "Continue playing" : "Featured today"}</div>}
           <h1>{top ? top.title : loading ? "Getting your games" : "No games here yet"}</h1>
-          <p>{top ? `${sysName(top.platform)}${last ? `. Last played ${ago(last.lastPlayed)}.` : "."}` : loading ? "One moment." : "Play a mini game now, or set up this device for your own games."}</p>
+          <p>{top ? `${sysName(top.platform)}${last ? ` · last played ${ago(last.lastPlayed)}` : ""}` : loading ? "One moment." : "Play a mini game now, or set up this device for your own games."}</p>
           {top && <div className="gh-tags">
             {f?.year && <span className="gh-tag">{f.year}</span>}
             {(f?.genres ?? []).slice(0, 2).map((g) => <span key={g} className="gh-tag">{g}</span>)}
@@ -168,26 +190,19 @@ export function GamesHome({ games, loading, play: open, all, platform, kinds, re
           <div className="gh-acts">{top
             ? <><button className="nxa-btn primary big" style={{ width: "auto" }} onClick={() => play(top.primary)}>{last ? "Continue" : "Play"}</button>
               <button className="nxa-btn big" style={{ width: "auto" }} onClick={lucky}>🎲 Surprise me</button>
-              <button className="nxa-btn big" style={{ width: "auto" }} onClick={() => setPicking(true)}>Help me pick</button>
-              <button className="nxa-btn big" style={{ width: "auto" }} onClick={all}>All {groups.length.toLocaleString()} games</button></>
+              <button className="nxa-btn big" style={{ width: "auto" }} onClick={() => setPicking(true)}>Help me pick</button></>
             : !loading && <><button className="nxa-btn primary big" style={{ width: "auto" }} onClick={() => goTab("minigames")}>Mini games</button><button className="nxa-btn big" style={{ width: "auto" }} onClick={() => goTab("emulation")}>Set up</button></>}</div>
         </div>{box && <img className="gh-box" src={box} alt="" onError={() => setBad(box)} />}</div>
       </section>
       <Row title="Continue playing" list={recent.slice(last ? 1 : 0)} play={play} />
       <Row title="Favourites" list={favs} play={play} />
-      <Row title="Play together" note="2+ players, from the game's own facts" list={together} play={play} />
+      <Row title="For 2+ players" note="from the game's own facts" list={together} play={play} />
       {genreRows.slice(0, 5).map(([g, l]) => <Row key={g} title={GENRE_ROWS[g]} note="New picks every day" list={l} play={play} />)}
       {systems.length > 0 && <section><h2>Browse by console<small>how well each plays on this device</small></h2><div className="gh-sys">{systems.map(([p, n]) => { const s = readiness(p); return (
-        <button key={p} onClick={() => platform(p)} title={s.note}><b>{sysName(p)}</b><span className="nxa-dim" style={{ fontSize: 13 }}>{n.toLocaleString()} game{n === 1 ? "" : "s"}</span><em className={s.tone}>{s.label}</em></button>); })}</div></section>}
+        <button key={p} onClick={() => { Object.assign(handoff, { system: "", query: "", genre: "", focus: false }); platform(p); }} title={s.note}><b>{sysName(p)}</b><span className="nxa-dim" style={{ fontSize: 13 }}>{n.toLocaleString()} game{n === 1 ? "" : "s"}</span><em className={s.tone}>{s.label}</em></button>); })}</div></section>}
       <Row title="Recently added" list={added} play={play} />
       {genreRows.slice(5).map(([g, l]) => <Row key={g} title={GENRE_ROWS[g]} list={l} play={play} />)}
-      {kinds.length > 0 && <section><h2>Kinds of game</h2><div className="gh-kinds">{kinds.map((k) => <button key={k.key} className="nxa-btn" onClick={k.open}>{k.label} <span className="nxa-dim">{k.count}</span></button>)}</div></section>}
-      {admin && <details className="nxa-card"><summary style={{ cursor: "pointer", minHeight: 28 }}>Library tools (only you see this)</summary>
-        <div className="nxa-row nxa-wrap" style={{ marginTop: 14 }}><button className="nxa-btn" disabled={scanning} onClick={scan}>{scanning ? <Icon name="spinner" /> : <Icon name="refresh" />} Scan for new games</button>
-          <button className="nxa-btn" disabled={setUpState === "checking"} onClick={setUp}>{setUpState === "checking" ? <Icon name="spinner" /> : <Icon name="chip" />} Install missing emulators</button>
-          <button className="nxa-btn" onClick={() => goTab("addgames")}><Icon name="plus" /> Add games</button>
-          <button className="nxa-btn" onClick={() => goTab("admin")}><Icon name="image" /> Covers and versions review</button></div>
-        {setUpText && <p className="nxa-dim" style={{ marginTop: 10 }} role="status">{setUpText}</p>}</details>}
+      {genreAll.length > 0 && <section><h2>Browse by genre</h2><div className="gh-kinds">{genreAll.map(([g, n]) => <button key={g} className="nxa-btn" onClick={() => open_({ genre: g })}>{g} <span className="nxa-dim">{n.toLocaleString()}</span></button>)}</div></section>}
       {picking && <HelpMePick groups={groups} meta={meta} genres={genreNames} play={play} onClose={() => setPicking(false)} />}
     </div></div>
   );

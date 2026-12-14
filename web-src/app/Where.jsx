@@ -1,6 +1,5 @@
-// "Where it plays" filter over the Games grid and hub: All Games,
-// Play Together (Co-op Campaign, Split-Screen, Competitive Versus, Shared Screen),
-// Browser Play, Local / PC Play, On Phones.
+// Multiplayer facts and badges for game cards, and the pass-through Where
+// wrapper (its old "where it plays" row moved into the library's filters).
 //
 // Structured Evidence & Mode Classification:
 // Local co-op, local versus, and split-screen are NEVER treated as interchangeable!
@@ -8,15 +7,8 @@
 // Contra / Streets of Rage: Shared-Screen Co-Op Campaign (NOT Split-Screen).
 // Street Fighter II / Tekken: Shared-Screen 1v1 Versus (NOT Split-Screen).
 
-import React, { useState, useMemo, useEffect } from "react";
-import { runsOn, playsHere, here } from "./devices.js";
-import { groupKey } from "./gamelib.js";
-// Counts are of games, not files: the versions of a game count once (gamelib.js).
-const nGames = (l) => new Set(l.map(groupKey)).size;
+import React from "react";
 
-const KEY = "nx_where";
-const read = () => { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };
-const write = (v) => { try { localStorage.setItem(KEY, v); } catch { /* private mode */ } };
 
 const CSS = `
 .nxwhere{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px}
@@ -118,139 +110,19 @@ export const PLAY_TOGETHER_SUBMODES = [
   { id: "review", label: "Mode Not Confirmed", icon: "❔", filter: (g) => isPlayTogetherGame(g) && !sure(mpOf(g)) },
 ];
 
-const HERE_NAME = { android: "This phone", ios: "This iPhone", windows: "This PC", linux: "This computer", computer: "This Mac" };
-const TESTS = {
-  here: (g) => playsHere(g.platform),
-  phone: (g) => { const r = runsOn(g.platform); return r.browser || !!r.phone; },
-  pc: (g) => runsOn(g.platform).pc,
-  browser: (g) => runsOn(g.platform).browser,
-  splitscreen: (g) => isPlayTogetherGame(g),
-  playtogether: (g) => isPlayTogetherGame(g),
-  all: () => true,
-};
-
+/**
+ * Used to draw a second row of buttons (All Games, Play Together, Browser
+ * Play...) above the games. Those choices now live in the library itself
+ * (GameShelf "Where it plays", GameNav "2+ players"), so this only adds the
+ * card badge styles and passes the games through; build.mjs still wraps the
+ * games views in it.
+ */
 export function Where({ games, render }) {
-  const d = here();
-  const pcLike = d === "windows" || d === "linux";
-  const options = pcLike
-    ? [
-        ["all", "All Games"],
-        ["playtogether", "Play Together"],
-        ["browser", "Browser Play"],
-        ["pc", "Local / PC Play"],
-        ["phone", "On Phones"]
-      ]
-    : [
-        ["all", "All Games"],
-        ["playtogether", "Play Together"],
-        ["browser", "Browser Play"],
-        ["here", `${HERE_NAME[d]}`],
-        ["pc", "Needs a PC"]
-      ];
-
-  const [pick, setPick] = useState(() => {
-    const v = read();
-    if (v === "splitscreen") return "playtogether";
-    return options.some(([k]) => k === v) ? v : options[0][0];
-  });
-  const [subMode, setSubMode] = useState("all");
-
-  useEffect(() => {
-    window.__nxForceBrowserPlay = (pick === "browser");
-    return () => { window.__nxForceBrowserPlay = false; };
-  }, [pick]);
-
-  useEffect(() => {
-    const onWhere = (e) => {
-      let target = e?.detail;
-      if (target === "splitscreen") target = "playtogether";
-      if (target && options.some(([k]) => k === target)) {
-        choose(target);
-      }
-    };
-    window.addEventListener("nexus:where", onWhere);
-    return () => window.removeEventListener("nexus:where", onWhere);
-  }, [options]);
-
   const list = Array.isArray(games) ? games : [];
-  const counts = useMemo(() => {
-    const c = {};
-    for (const [k] of options) {
-      c[k] = nGames(k === "all" ? list : list.filter(TESTS[k] ?? TESTS.all));
-    }
-    if (c.pc != null && !pcLike) c.pc = nGames(list.filter((g) => !playsHere(g.platform) && runsOn(g.platform).pc));
-    return c;
-  }, [list, d, pcLike]);
-
-  const shown = useMemo(() => {
-    let base = pick === "all" ? list : list.filter(TESTS[pick] ?? TESTS.all);
-    if (pick === "pc" && !pcLike) base = list.filter((g) => !playsHere(g.platform) && runsOn(g.platform).pc);
-    if ((pick === "playtogether" || pick === "splitscreen") && subMode !== "all") {
-      const modeObj = PLAY_TOGETHER_SUBMODES.find((sm) => sm.id === subMode);
-      if (modeObj?.filter) base = base.filter(modeObj.filter);
-    }
-    return base;
-  }, [list, pick, subMode, d, pcLike]);
-
-  const choose = (k) => { setPick(k); write(k); if (k !== "playtogether" && k !== "splitscreen") setSubMode("all"); };
-  const hidden = list.length - shown.length;
-
   return (
     <>
       <style>{CSS}</style>
-      {list.length > 0 && (
-        <div className="nxwhere" role="group" aria-label="Game play mode and platform filters">
-          {options.map(([k, label]) => (
-            <button key={k} type="button" data-filter={k} aria-pressed={pick === k} onClick={() => choose(k)}>
-              {label} <span>{(counts[k] ?? 0).toLocaleString()}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {(pick === "playtogether" || pick === "splitscreen") && (
-        <div className="nxwhere-banner nxwhere-split-banner">
-          <div className="nxwhere-banner-tag">👥 Play Together Hub Active</div>
-          <p>
-            Experience authentic local multiplayer and co-op gaming. Unlike generic scanners, SaveState strictly separates
-            <strong> Co-Op Campaigns</strong> (e.g. Contra, Halo), <strong>Competitive Split-Screen</strong> (e.g. GoldenEye 007, Mario Kart),
-            and <strong>Shared-Screen Versus</strong> (e.g. Street Fighter II, Smash Bros).
-          </p>
-          <div className="nxwhere-subpills">
-            {PLAY_TOGETHER_SUBMODES.map((sm) => {
-              const count = sm.id === "all" 
-                ? (counts.playtogether ?? counts.splitscreen ?? 0)
-                : list.filter(TESTS.playtogether).filter(sm.filter).length;
-              if (sm.id !== "all" && count === 0) return null;
-              return (
-                <button
-                  key={sm.id}
-                  type="button"
-                  className="nxwhere-subpill"
-                  aria-pressed={subMode === sm.id}
-                  onClick={() => setSubMode(sm.id)}
-                >
-                  <span>{sm.icon}</span> {sm.label} <span className="nxwhere-subpill-count">{count}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-      {pick === "browser" && (
-        <div className="nxwhere-banner">
-          <div className="nxwhere-banner-tag">🌐 Browser Play Active</div>
-          <p>All games shown below launch directly inside your browser with cloud save sync and instant loading. No emulator install needed.</p>
-        </div>
-      )}
-      {pick === "here" && hidden > 0 && (
-        <p className="nxwhere-note">
-          {hidden.toLocaleString()} more need a PC (or stream from the host). <button type="button" onClick={() => choose("all")}>Show them too</button>
-        </p>
-      )}
-      {pick === "pc" && !pcLike && shown.length > 0 && (
-        <p className="nxwhere-note">These don't run on {d === "android" ? "this phone" : d === "ios" ? "an iPhone" : "this computer"}: play them on a Windows PC, or open one and choose Stream from the host PC.</p>
-      )}
-      {render(shown)}
+      {render(list)}
     </>
   );
 }

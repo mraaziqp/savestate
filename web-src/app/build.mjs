@@ -537,9 +537,15 @@ shell = patch(shell, "add games title", `addgames:"Add games",`, `ql={help:"Help
 // Games tab, full list: the game shelf (GameShelf.jsx): systems with counts,
 // search, sorting and an A-Z strip, smooth with thousands of games. The
 // hub’s system tiles open it on that system.
-shell = patch(shell, "game shelf", "render:nxG=>(0,e.jsx)(NxShelf,{games:nxG,platform:Bn?.[0]?.platform??null,",
+shell = patch(shell, "game shelf", "render:nxG=>(0,e.jsx)(NxShelf,{",
   "NxWhere,{games:Bn??at,render:nxG=>(0,e.jsx)(Nl,{games:nxG,loading:Pt,isScanning:sa,gpFocusIdx:ft,",
   "NxWhere,{games:at,render:nxG=>(0,e.jsx)(NxShelf,{games:nxG,platform:Bn?.[0]?.platform??null,loading:Pt,isScanning:sa,");
+// The library's own bar (GameNav.jsx) has Browse to go back to the home, so
+// the small "All my games" link above it goes; the bar needs the way back.
+shell = patch(shell, "game shelf home", "NxShelf,{home:()=>{qt(\"hub\"),Wt(null)},",
+  "(0,e.jsx)(NxShelf,{games:nxG,", "(0,e.jsx)(NxShelf,{home:()=>{qt(\"hub\"),Wt(null)},games:nxG,");
+shell = patch(shell, "game shelf old back link", 'children:[(0,e.jsx)(s.Suspense,{fallback:(0,e.jsx)(Oa,{}),children:(0,e.jsx)(NxWhere,{games:at,render:nxG=>(0,e.jsx)(NxShelf,',
+  /\(0,e\.jsxs\)\("button",\{onClick:\(\)=>\{qt\("hub"\),Wt\(null\)\},className:"flex items-center gap-1\.5 text-xs text-white\/40 hover:text-white transition-colors w-fit",children:\[\(0,e\.jsx\)\(un,\{className:"w-3\.5 h-3\.5"\}\)," (?:All my games|Game Hub)"\]\}\),/, "");
 // Split-screen & local multiplayer in Game Hub genres:
 shell = patch(shell, "split-screen in genre list", 'key:"splitscreen"',
   'Us=[{label:"🥊 Beat-em-up",key:"beat",',
@@ -779,7 +785,7 @@ shell = patch(shell, "games count gone", 'className:"hidden items-center gap-3 t
   shell = shell.replace(/children:\(\{[^{}]*\}\)\[x\]\?\?ql\[x\]/, "children:ql[x]");
   shell = patch(shell, "page headings", ")[x]??ql[x]", "children:ql[x]??x.charAt(0)", `children:(${JSON.stringify(names)})[x]??ql[x]??x.charAt(0)`);
 }
-shell = patch(shell, "games back link", '" All my games"', '" Game Hub"', '" All my games"');
+// (The old "Game Hub" back link, renamed "All my games" in r229, is removed above.)
 // Theme Studio and the themed background (2026-12-09). The old one was a solid
 // colour, a grid, four blurred orbs and a dark vignette over all of it.
 shell = patch(shell, "appearance page known", '"brain","appearance",', '"storagelib","brain","myfiles",', '"storagelib","brain","appearance","myfiles",');
