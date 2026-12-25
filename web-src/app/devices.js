@@ -7,7 +7,7 @@
 //   pc       the Windows app's emulators (every console)
 //   phone    an emulator app on Android that SaveState hands the game to
 
-import { browserSystems, androidCores, browserCoreFor } from "./systems.js";
+import { browserSystems, androidCores, browserCoreFor, systemById } from "./systems.js";
 
 // Platform names as games are stored (games.platform), with their aliases.
 const ALIAS = {
@@ -110,6 +110,30 @@ export function playsHere(platform) {
   return r.browser;
 }
 
+/**
+ * How a console's games play on a phone (Gaming > On phones):
+ *   "phone"  any phone, in the browser or the app (touch controls included)
+ *   "app"    in the SaveState Android app, with SaveState's own core
+ *   "emu"    on Android, through another emulator app SaveState hands it to
+ *   null     not on phones (stream it from the host PC instead)
+ */
+export function mobileHow(platform) {
+  const p = norm(platform);
+  if (BROWSER.has(p)) return "phone";
+  const a = systemById(p)?.runtime?.android;
+  if ((a?.core && a.status !== "unsupported") || NATIVE_CORES[p]) return "app";
+  if (PHONE_APPS[p]) return "emu";
+  return null;
+}
+/** Whether this device can play it now: iPhones only "phone"; Android all three. */
+export function mobileHere(platform) {
+  const how = mobileHow(platform);
+  if (!how) return false;
+  if (isIOS()) return how === "phone";
+  return true;
+}
+export const MOBILE_LABEL = { phone: "Any phone", app: "Android app", emu: "Android + emulator app" };
+
 /** A short label for a card: where this game plays. */
 export function whereLabel(platform) {
   const r = runsOn(platform);
@@ -124,4 +148,4 @@ export const phoneHere = (platform) => (isAndroid() ? PHONE_APPS[norm(platform)]
 /** The EmulatorJS core for a stored platform (the browser player asks here). */
 export const browserCore = (platform) => browserCoreFor(norm(platform), platform);
 
-if (typeof window !== "undefined") window.nxRuns = { browserCore, norm, runsOn, playsHere, phoneHere, here, whereLabel, isPhone, inAndroidApp, nativeCore, PHONE_APPS, PHONE_FOLDER, NATIVE_CORES };
+if (typeof window !== "undefined") window.nxRuns = { browserCore, norm, runsOn, playsHere, phoneHere, here, whereLabel, isPhone, inAndroidApp, nativeCore, mobileHow, mobileHere, PHONE_APPS, PHONE_FOLDER, NATIVE_CORES };

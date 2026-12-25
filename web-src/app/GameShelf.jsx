@@ -10,7 +10,7 @@ import { Img } from "./imagery.jsx";
 import { goTab } from "./lib.jsx";
 import React, { useState, useEffect, useMemo, useRef, useDeferredValue } from "react";
 import { getMultiplayerBadge, isPlayTogetherGame } from "./Where.jsx";
-import { runsOn, playsHere, here } from "./devices.js";
+import { runsOn, playsHere, here, mobileHow, mobileHere, MOBILE_LABEL, isIOS, inAndroidApp } from "./devices.js";
 import { GameNav, handoff } from "./GameNav.jsx";
 import { useGroups, useMeta, factsOf, useFavourites, readiness, matchScore, suggest, sysName, coverOf, withFacts, surprise } from "./gamedata.js";
 
@@ -61,6 +61,11 @@ const CSS = `
 .nxs-grid.nxs-v-list .nxs-title{-webkit-line-clamp:1;flex:1}
 .nxs-grid.nxs-v-list .nxs-sub{margin:0;white-space:nowrap}
 .nxs-empty{padding:40px 0;text-align:center;color:rgba(255,255,255,.55)}
+.nxs-mob{display:grid;gap:8px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);font-size:13.5px;line-height:1.45;color:rgba(255,255,255,.78)}
+.nxs-mob b{color:#fff}
+.nxs-tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:800;letter-spacing:.02em;background:rgba(34,211,238,.16);color:#a5f3fc;vertical-align:1px}
+.nxs-tag.app{background:rgba(168,85,247,.18);color:#d8b4fe}
+.nxs-tag.emu{background:rgba(245,158,11,.16);color:#fde68a}
 .nxs-sheet-wrap{position:fixed;inset:0;z-index:5000;display:grid;place-items:center;background:rgba(0,0,0,.6);padding:16px}
 .nxs-sheet{width:min(520px,100%);max-height:86vh;overflow:auto;border-radius:18px;background:#111225;border:1px solid rgba(255,255,255,.12);box-shadow:0 30px 80px rgba(0,0,0,.6);padding:18px;color:#fff}
 .nxs-sheet h3{margin:0 0 4px;font-size:18px}
@@ -177,7 +182,7 @@ const WHERE = {
   here: (x) => readiness(x.platform).tone !== "no",
   browser: (x) => runsOn(x.platform).browser,
   pc: (x) => runsOn(x.platform).pc,
-  phone: (x) => { const r = runsOn(x.platform); return r.browser || !!r.phone; },
+  phone: (x) => !!mobileHow(x.platform),
 };
 
 /** The owner's library tools, opened from the bar (Library tools). */
@@ -253,12 +258,21 @@ export function GameShelf({ games = [], platform = null, loading = false, onSele
   const two = (x) => isPlayTogetherGame(x.primary) || (facts(x)?.players ?? 0) > 1;
   const multiN = useMemo(() => groups.filter(two).length, [groups, meta]);
   const favN = useMemo(() => groups.filter(isFav).length, [groups, favIds]);
+  // Gaming > On phones: what plays on a phone, and how (devices.js mobileHow).
+  const [mobKind, setMobKind] = useState("");
+  const mobileN = useMemo(() => groups.filter((x) => mobileHere(x.platform)).length, [groups]);
+  const mobKinds = useMemo(() => {
+    const n = { phone: 0, app: 0, emu: 0 };
+    for (const x of groups) if (mobileHere(x.platform)) n[mobileHow(x.platform)]++;
+    return n;
+  }, [groups]);
 
   const list = useMemo(() => {
     let l = groups;
     if (system === "@recent") l = l.filter((x) => x.lastPlayed);
     else if (system === "@fav") l = l.filter(isFav);
     else if (system === "@splitscreen" || system === "@playtogether") l = l.filter(two);
+    else if (system === "@mobile") l = l.filter((x) => mobileHere(x.platform) && (!mobKind || mobileHow(x.platform) === mobKind));
     if (con) l = l.filter((x) => x.platform === con);
     if (genre) l = l.filter((x) => (facts(x)?.genres ?? []).includes(genre));
     if (players === "2") l = l.filter((x) => (facts(x)?.players ?? 0) >= 2 || isPlayTogetherGame(x.primary));
@@ -278,7 +292,7 @@ export function GameShelf({ games = [], platform = null, loading = false, onSele
     else if (sort === "year") l.sort((a, b) => (facts(b)?.year ?? 0) - (facts(a)?.year ?? 0) || byTitle(a, b));
     else l.sort(byTitle);
     return l;
-  }, [groups, system, con, sort, q, genre, players, where, meta, favIds]);
+  }, [groups, system, con, sort, q, genre, players, where, meta, favIds, mobKind]);
 
   const hints = useMemo(() => (q && !list.length ? suggest(groups.map((x) => x.title), q) : []), [q, list.length, groups]);
 
@@ -303,7 +317,8 @@ export function GameShelf({ games = [], platform = null, loading = false, onSele
   async function play(g) {
     setSheet(null);
     setBusy(g.id);
-    try { onSelect?.(await withFacts(g)); } finally { setBusy(""); }
+    // The play panel names the game when the host's server starts it (boot.js).
+    try { const full = await withFacts(g); window.__nxLastGame = full; onSelect?.(full); } finally { setBusy(""); }
   }
   function lucky() {
     const x = surprise(list.length ? list : groups, meta);
@@ -322,8 +337,8 @@ export function GameShelf({ games = [], platform = null, loading = false, onSele
   const chip = (id, label, n) => (
     <button key={id || "any"} className="nxs-chip" aria-pressed={con === id} onClick={() => setCon(con === id && id ? "" : id)}>{label}{n != null && <b>{n.toLocaleString()}</b>}</button>
   );
-  const mode = ["@fav", "@recent", "@playtogether"].includes(system) ? system : "all";
-  const go = (id) => { if (id === "browse") { home?.(); return; } setSystem(id === "all" ? "" : id); if (id === "all") { setCon(""); setGenre(""); setPlayers(""); setWhere(""); setQuery(""); } };
+  const mode = ["@fav", "@recent", "@playtogether", "@mobile"].includes(system) ? system : "all";
+  const go = (id) => { if (id === "browse") { home?.(); return; } setSystem(id === "all" ? "" : id); setMobKind(""); if (id === "all") { setCon(""); setGenre(""); setPlayers(""); setWhere(""); setQuery(""); } };
   const admin = document.documentElement.getAttribute("data-nx-admin") === "1";
   const pcLike = PC_LIKE();
   const whereOpts = [["", "Plays anywhere"], ["here", pcLike ? "Plays on this PC" : "Plays on this device"], ["browser", "In the browser"], ["pc", "On a PC"], ...(pcLike ? [["phone", "On phones"]] : [])];
@@ -336,17 +351,42 @@ export function GameShelf({ games = [], platform = null, loading = false, onSele
     else if (x.discs > 1) bits.push(`${x.discs} discs`);
     return bits.join(" · ");
   };
+  const mobTag = (x) => {
+    if (system !== "@mobile") return null;
+    const how = mobileHow(x.platform);
+    return how ? <span className={`nxs-tag ${how}`}>{MOBILE_LABEL[how]}</span> : null;
+  };
+  const ios = isIOS();
 
   return (
     <div className="nxs" ref={root}>
       <style>{CSS}</style>
       <GameNav mode={mode} go={go} admin={admin} tools={tools} onTools={() => setTools(!tools)}
-        counts={{ all: groups.length, fav: favN, recent: recentN, together: multiN }}
+        counts={{ all: groups.length, fav: favN, recent: recentN, together: multiN, mobile: mobileN }}
         search={{ value: query, onChange: setQuery, onKeyboard: () => setKb(true), total: groups.length, loading, inputRef: searchRef }} />
       {tools && <ShelfTools scan={onScan} scanning={isScanning} />}
+      {system === "@mobile" && (
+        <div className="nxs-mob" role="note">
+          <span>
+            {ios ? <>These play on this iPhone or iPad in SaveState, with touch controls or a controller.</>
+              : <>Games that play on a phone. <b>Any phone</b>: in the phone's browser or the SaveState app, with touch controls.
+                {" "}<b>Android app</b>: in the SaveState Android app{inAndroidApp() ? "" : " (Get the App)"}, downloaded to the phone once, then offline.
+                {mobKinds.emu > 0 && <>{" "}<b>Android + emulator app</b>: SaveState hands the game to an emulator app on the phone.</>}</>}
+            {" "}Everything else streams from the host PC.
+          </span>
+          {!ios && (
+            <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button className="nxs-chip" aria-pressed={!mobKind} onClick={() => setMobKind("")}>All <b>{mobileN.toLocaleString()}</b></button>
+              {Object.entries(mobKinds).filter(([, n]) => n > 0).map(([k, n]) => (
+                <button key={k} className="nxs-chip" aria-pressed={mobKind === k} onClick={() => setMobKind(mobKind === k ? "" : k)}>{MOBILE_LABEL[k]} <b>{n.toLocaleString()}</b></button>
+              ))}
+            </span>
+          )}
+        </div>
+      )}
       <div className="nxs-chips" role="group" aria-label="Show">
         {chip("", "All consoles")}
-        {systems.map(([p, n]) => chip(p, sysName(p), n))}
+        {systems.filter(([p]) => system !== "@mobile" || mobileHere(p)).map(([p, n]) => chip(p, sysName(p), n))}
       </div>
       <div className="nxs-top">
         {genres.length > 0 && (
@@ -390,7 +430,7 @@ export function GameShelf({ games = [], platform = null, loading = false, onSele
                   title={`${x.title} (${sysName(x.platform)})`}>
                   <Cover x={x} fav={isFav(x)} />
                   <span className="nxs-title">{x.title}</span>
-                  <span className="nxs-sub">{sub(x)}</span>
+                  <span className="nxs-sub">{sub(x)}{mobTag(x)}</span>
                 </button>
               </div>
             ))}

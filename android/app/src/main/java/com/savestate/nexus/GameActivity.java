@@ -55,6 +55,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private int touchBits, padBits, lx, ly, rx, ry, hatBits, triggerBits;
     private String lastMessage;
     private long lastReport;
+    // When the game started and whether it ever drew a frame: a core that
+    // can't load the file stops at once, and the screen used to close with
+    // no word, which looked like Play doing nothing.
+    private long startedAt;
+    private boolean drewFrame;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -254,6 +259,18 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private void status(String s) { ui.post(() -> info.setText(s)); }
 
+    // A failed start: said on screen, and sent to the host with the phone's
+    // other reports (Admin can see which games fail on which phones).
+    private void failed(String why) {
+        fail(why);
+        try {
+            JSONObject s = new JSONObject().put("error", why).put("game", extra("title")).put("platform", extra("platform")).put("coreId", extra("core"))
+                .put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("android", android.os.Build.VERSION.RELEASE);
+            final String body = s.toString();
+            new Thread(() -> post("/api/engine/android/report", body)).start();
+        } catch (Exception ignored) { /* the screen says it anyway */ }
+    }
+
     private void fail(String why) {
         bar.setVisibility(View.GONE);
         pad.setVisibility(View.GONE);
@@ -264,7 +281,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private void maybeStart() {
         if (started || !prepared || !surfaceReady || closing) return;
         started = true;
-        info.setText("");
+        startedAt = System.currentTimeMillis();
+        info.setText("Starting " + extra("title") + "…");
         File saves = getExternalFilesDir("saves");
         File cache = new File(getCacheDir(), "engine");
         NxEngine.nativeStart(corePath, extra("game"), systemDir().getAbsolutePath(),
@@ -277,8 +295,16 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         try {
             JSONObject s = new JSONObject(NxEngine.nativeStatus());
             String err = s.optString("error", "");
-            if (!err.isEmpty() && !"null".equals(err)) { fail("The game stopped: " + err); return; }
-            if (!s.optBoolean("running") && started) { finish(); return; }
+            if (!err.isEmpty() && !"null".equals(err)) { failed("The game stopped: " + err); return; }
+            if (s.optDouble("fps", 0) > 0 && !drewFrame) { drewFrame = true; info.setText(""); }
+            if (!s.optBoolean("running") && started) {
+                if (!drewFrame && System.currentTimeMillis() - startedAt < 15000) {
+                    failed("The " + extra("core") + " emulator couldn't start " + extra("title") + ". The file may be damaged or in a form this emulator can't read, or the console may need its system files.");
+                    return;
+                }
+                finish(); return;
+            }
+            if (!drewFrame && System.currentTimeMillis() - startedAt > 25000) info.setText("Still starting " + extra("title") + "… a big game can take a while. Press Back to stop.");
             String msg = s.optString("message", "");
             if (!msg.isEmpty() && !"null".equals(msg) && !msg.equals(lastMessage)) { lastMessage = msg; Toast.makeText(this, msg, Toast.LENGTH_SHORT).show(); }
             // How the game runs (speed, frame time, sound), every 10 s: the host

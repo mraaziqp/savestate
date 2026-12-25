@@ -53,6 +53,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
+const zlib = require('zlib');
 
 // NEXUS_LAUNCHER_PORT: a second launcher for tests (the app always uses 17373).
 const PORT = Number(process.env.NEXUS_LAUNCHER_PORT) || 17373;
@@ -802,7 +803,9 @@ function getEmulatorPath(platform, opts = {}) {
 
 function isRetroArch(emuPath) {
   const base = path.basename(emuPath || '').toLowerCase();
-  return base === 'retroarch.exe' || base === 'retroarch' || base === 'org.libretro.retroarch';
+  // The AppImage names count too: getEmulatorPath() finds them, and taken
+  // for a standalone emulator they launched with no core (RetroArch's menu).
+  return base === 'retroarch.exe' || base === 'retroarch' || base === 'org.libretro.retroarch' || /^retroarch(-linux-x86_64)?(\.appimage)?$/.test(base);
 }
 
 function getCoreDirs(retroarchPath) {
@@ -1918,9 +1921,141 @@ async function installRetroArchLinuxPortable() {
   const binPath = path.join(installRoot, 'squashfs-root', 'usr', 'bin', 'retroarch');
   fs.accessSync(binPath, fs.constants.X_OK);
 
+  // The package keeps RetroArch's controller profiles beside the AppImage
+  // (RetroArch-Linux-x86_64.AppImage.home/.config/retroarch/autoconfig), not
+  // inside it. They used to go with the download folder, and without them a
+  // controller is seen but none of its buttons do anything.
+  const pads = path.join(`${appImage}.home`, '.config', 'retroarch', 'autoconfig');
+  if (fs.existsSync(pads)) {
+    try { fs.cpSync(pads, LINUX_PAD_PROFILES, { recursive: true }); } catch (e) { console.error(`[pads] keeping the controller profiles: ${e && e.message ? e.message : e}`); }
+  }
   fs.rmSync(downloadDir, { recursive: true, force: true });
   return binPath;
 }
+
+// ── Controllers on Linux ─────────────────────────────────────────────────
+// RetroArch drives a controller only when it has a profile for it (its
+// "autoconfig" files); with none, the pad is detected and does nothing,
+// which is what "controllers don't pick up on Linux" was. Every RetroArch
+// on Linux (our portable copy, Flatpak, apt, snap) is started with a small
+// extra config that points it at a full set of profiles and the udev driver.
+const LINUX_PAD_PROFILES = path.join(emuRoot, 'RetroArch', 'autoconfig');
+const PAD_PROFILES_URL = 'https://buildbot.libretro.com/assets/frontend/autoconfig.zip';
+let padProfilesJob = null;
+
+// A small zip reader (stored and deflated entries), so getting the profiles
+// doesn't depend on `unzip` being installed.
+function unzipBufferTo(buf, dest) {
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65_557); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('not a zip file');
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  const root = path.resolve(dest);
+  let written = 0;
+  for (let n = 0; n < count; n++) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('damaged zip directory');
+    const method = buf.readUInt16LE(p + 10);
+    const size = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28), extraLen = buf.readUInt16LE(p + 30), commentLen = buf.readUInt16LE(p + 32);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.toString('utf8', p + 46, p + 46 + nameLen).replace(/\\/g, '/');
+    p += 46 + nameLen + extraLen + commentLen;
+    if (name.endsWith('/')) continue;
+    const out = path.resolve(root, name);
+    if (!out.startsWith(root + path.sep)) continue; // no paths that climb out
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const raw = buf.subarray(start, start + size);
+    const data = method === 0 ? raw : method === 8 ? zlib.inflateRawSync(raw) : null;
+    if (!data) continue;
+    ensureDirSync(path.dirname(out));
+    fs.writeFileSync(out, data);
+    written++;
+  }
+  return written;
+}
+
+function padProfilesHere(dir) {
+  try { return fs.readdirSync(path.join(dir, 'udev')).filter((f) => f.endsWith('.cfg')).length > 50; } catch { return false; }
+}
+
+async function ensureLinuxPadProfiles() {
+  if (IS_WIN || IS_MAC) return null;
+  if (padProfilesHere(LINUX_PAD_PROFILES)) return LINUX_PAD_PROFILES;
+  padProfilesJob ??= (async () => {
+    const res = await fetch(PAD_PROFILES_URL, { signal: AbortSignal.timeout(60_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const n = unzipBufferTo(Buffer.from(await res.arrayBuffer()), LINUX_PAD_PROFILES);
+    launcherLog(`[pads] ${n} controller profiles saved in ${LINUX_PAD_PROFILES}`);
+    return LINUX_PAD_PROFILES;
+  })().catch((e) => { padProfilesJob = null; launcherLog(`[pads] couldn't get controller profiles: ${e && e.message ? e.message : e}`); return null; });
+  return padProfilesJob;
+}
+
+// Where a RetroArch can read files: a Flatpak or snap one is sandboxed and
+// always reaches its own config folder, so its copy of the profiles and the
+// extra config live there.
+function retroArchOwnDir(emu) {
+  const home = os.homedir();
+  if (/org\.libretro\.retroarch/i.test(emu) || /flatpak/i.test(emu)) return path.join(home, '.var', 'app', 'org.libretro.RetroArch', 'config', 'retroarch');
+  if (emu.includes('/snap/')) return path.join(home, 'snap', 'retroarch', 'current', '.config', 'retroarch');
+  return null;
+}
+
+// Returns the extra arguments for a Linux RetroArch: --appendconfig with the
+// controller settings. Never blocks a launch: without profiles it still plays
+// (keyboard), and the play panel says why the pad does nothing.
+async function linuxRetroArchInputArgs(emu) {
+  if (IS_WIN || IS_MAC) return [];
+  let profiles = await ensureLinuxPadProfiles();
+  const own = retroArchOwnDir(emu);
+  const cfgDir = own || clientRoot;
+  if (profiles && own) {
+    const copy = path.join(own, 'autoconfig-savestate');
+    if (!padProfilesHere(copy)) {
+      try { fs.cpSync(profiles, copy, { recursive: true }); } catch { /* the sandbox may still read the original */ }
+    }
+    if (padProfilesHere(copy)) profiles = copy;
+  }
+  const lines = [
+    '# Written by SaveState for every game it starts: controller settings.',
+    'input_joypad_driver = "udev"',
+    'input_autodetect_enable = "true"',
+    'input_max_users = "4"',
+  ];
+  if (profiles) lines.push(`joypad_autoconfig_dir = "${profiles}"`);
+  const file = path.join(cfgDir, 'savestate-input.cfg');
+  try {
+    ensureDirSync(cfgDir);
+    fs.writeFileSync(file, `${lines.join('\n')}\n`);
+    return ['--appendconfig', file];
+  } catch (e) {
+    console.error(`[pads] couldn't write ${file}: ${e && e.message ? e.message : e}`);
+    return [];
+  }
+}
+
+// Which controllers Linux sees, and whether this account may read them (a
+// pad that isn't readable is invisible to every emulator and to the browser).
+function linuxControllers() {
+  if (IS_WIN || IS_MAC) return null;
+  let text = '';
+  try { text = fs.readFileSync('/proc/bus/input/devices', 'utf8'); } catch { return { pads: [], readable: false }; }
+  const pads = [];
+  for (const block of text.split(/\n\s*\n/)) {
+    const handlers = (block.match(/^H: Handlers=(.*)$/m) || [])[1] || '';
+    if (!/\bjs\d+/.test(handlers)) continue;
+    const name = ((block.match(/^N: Name="(.*)"$/m) || [])[1] || 'Controller').trim();
+    const ev = (handlers.match(/\b(event\d+)/) || [])[1];
+    let readable = false;
+    if (ev) { try { fs.accessSync(`/dev/input/${ev}`, fs.constants.R_OK); readable = true; } catch { /* no permission */ } }
+    pads.push({ name, readable });
+  }
+  return { pads, readable: pads.some((p) => p.readable) };
+}
+const LINUX_PAD_FIX = 'Linux won\u2019t let this account read the controller. Open a terminal and run: sudo usermod -aG input $USER  then sign out and back in (or reinstall the latest SaveState .deb, which sets this up).';
 
 function coreFileName(coreId) {
   if (IS_WIN) return `${coreId}_libretro.dll.zip`;
@@ -3469,6 +3604,34 @@ async function zipNames(file) {
 // Games started by this launcher, until they close: the app shows "Playing",
 // then "Closed" (or what went wrong if the emulator quit straight away).
 const runningGames = new Map(); // pid -> { emulator, startedAt, endedAt, exitCode, stderr }
+// Plain names for the play panel's steps.
+function emulatorLabel(plat, emu) {
+  const base = emu ? path.basename(emu, path.extname(emu)).toLowerCase() : '';
+  if (base && (isRetroArch(emu) || base.startsWith('retroarch'))) return 'the game';
+  if (base && EMULATOR_NAMES[base]) return EMULATOR_NAMES[base];
+  return ({ ps2: 'PCSX2', ps3: 'RPCS3', psp: 'PPSSPP', gamecube: 'Dolphin', wii: 'Dolphin', wiiu: 'Cemu', switch: 'the Switch emulator', xbox: 'xemu' })[String(plat || '').toLowerCase()] || 'the emulator';
+}
+
+function retroArchLogFile() { return path.join(clientRoot, 'retroarch-last.log'); }
+// RetroArch's own reasons ("Failed to load content", "Firmware missing")
+// from its log, newest last.
+function retroArchLogErrors() {
+  let text = '';
+  try { text = fs.readFileSync(retroArchLogFile(), 'utf8'); } catch { return ''; }
+  const lines = text.split(/\r?\n/).filter((l) => /\[(ERROR|error)\]|failed to|firmware|missing|could not|couldn't/i.test(l));
+  return lines.slice(-4).map((l) => l.replace(/^\s*\[[^\]]*\]\s*/, '').trim()).join(' \u00b7 ').slice(0, 500);
+}
+
+// RetroArch stays open on its own menu when a game fails to load: from the
+// outside "it said it was playing, then nothing". Its log says why; only
+// the load failures count (some cores log harmless notices as errors).
+function retroArchLoadProblem() {
+  let text = '';
+  try { text = fs.readFileSync(retroArchLogFile(), 'utf8'); } catch { return ''; }
+  const bad = text.split(/\r?\n/).filter((l) => /failed to load (content|game)|didn't recognize|not a \w+ game|could not (load|open) (the )?(content|game|rom)|(bios|firmware)\b.*\b(missing|not found)|(missing|not found)\b.*\b(bios|firmware)/i.test(l));
+  return [...new Set(bad.map((l) => l.replace(/^\s*(\[[^\]]*\]\s*)+/, '').trim()))].slice(-2).join(' \u00b7 ').slice(0, 400);
+}
+
 function trackGame(child, exe, chunks) {
   const pid = child.pid || 0;
   if (!pid) return;
@@ -3477,6 +3640,7 @@ function trackGame(child, exe, chunks) {
   child.once('exit', (code) => {
     rec.endedAt = Date.now(); rec.exitCode = code;
     rec.stderr = Buffer.concat(chunks).toString('utf8').trim().slice(-600);
+    if (isRetroArch(exe) && rec.endedAt - rec.startedAt < 20_000) rec.stderr = retroArchLogErrors() || rec.stderr;
     setTimeout(() => runningGames.delete(pid), 10 * 60_000).unref?.();
   });
 }
@@ -4394,6 +4558,21 @@ function launcherLog(line) {
   } catch { /* read-only folder */ }
 }
 
+// What each Play is doing right now, for the play panel (GET /launch/progress):
+// it showed "Starting the game" with a bar that never moved while the
+// launcher installed an emulator, fetched a core, copied a 4 GB disc or
+// waited for the engine, so a slow step looked exactly like nothing happening.
+const launchNow = new Map(); // key -> { startedAt, label, at, done: [{ label, secs }], dl, result }
+function launchKey(body) { return String((body && (body.gameId || body.title)) || '?'); }
+function launchProgress(key) {
+  const r = launchNow.get(key);
+  if (!r) return { ok: true, active: false };
+  const d = r.dl ? downloadProgress.get(r.dl) : null;
+  const now = Date.now();
+  return { ok: true, active: !r.result, label: r.label, stepSecs: Math.round((now - r.at) / 100) / 10, secs: Math.round((now - r.startedAt) / 100) / 10,
+    done: r.done, received: d ? d.received : 0, total: d ? d.total : 0, result: r.result || null };
+}
+
 async function handleLaunch(body, origin) {
   const { romUrl, platform, title, gameId, netplay, relativePath } = body;
   // How long each step took, in one line when the launch answers (a PS3 game
@@ -4401,7 +4580,25 @@ async function handleLaunch(body, origin) {
   const tLaunch = Date.now();
   const laps = [];
   const lap = (what) => laps.push(`${what} ${((Date.now() - tLaunch) / 1000).toFixed(1)}s`);
-  try { return await launchSteps(); } finally { launcherLog(`[launch] ${title || gameId || '?'}: ${laps.join(', ')}, answered ${((Date.now() - tLaunch) / 1000).toFixed(1)}s`); }
+  const key = launchKey(body);
+  const track = { startedAt: tLaunch, label: 'Checking this computer', at: tLaunch, done: [], dl: null, result: null };
+  launchNow.set(key, track);
+  const step = (label, dl = null) => {
+    if (track.label === label) return;
+    const now = Date.now();
+    track.done.push({ label: track.label, secs: Math.round((now - track.at) / 100) / 10 });
+    track.label = label; track.at = now; track.dl = dl;
+  };
+  try {
+    const out = await launchSteps();
+    track.result = out && out.json && out.json.success ? 'started' : 'failed';
+    return out;
+  } catch (e) { track.result = 'failed'; throw e; } finally {
+    if (!track.result) track.result = 'failed';
+    step(track.result === 'started' ? 'Started' : 'Stopped');
+    setTimeout(() => { if (launchNow.get(key) === track) launchNow.delete(key); }, 60_000).unref?.();
+    launcherLog(`[launch] ${title || gameId || '?'}: ${laps.join(', ')}, answered ${((Date.now() - tLaunch) / 1000).toFixed(1)}s, ${track.result}`);
+  }
   async function launchSteps() {
   const cfg = loadConfig();
   const dir = platformRomDir(cfg, platform);
@@ -4441,6 +4638,7 @@ async function handleLaunch(body, origin) {
       { ps2: ensurePCSX2Installed, ps3: ensureRPCS3Installed, psp: ensurePPSSPPInstalled, wiiu: ensureCemuInstalled, gamecube: ensureDolphinInstalled, wii: ensureDolphinInstalled }[plat]
       || (PLATFORM_CORES[plat] ? ensureRetroArchInstalled : null);
     if (autoInstaller) {
+      step(`Installing ${emulatorLabel(plat)} on this computer (first time only)`);
       const install = await autoInstaller();
       if (install.ok) emu = getEmulatorPath(platform);
     }
@@ -4452,6 +4650,7 @@ async function handleLaunch(body, origin) {
     // ask and a token to authenticate with; either missing just falls
     // through to the existing explicit failure below.
     if (!emu && hostUrl && token) {
+      step('Copying the emulator setup from your host (first time only)');
       const clone = await performCloneHostSetup(hostUrl, token);
       if (clone.ok || clone.steps?.some((s) => s.ok)) emu = getEmulatorPath(platform);
     }
@@ -4477,6 +4676,7 @@ async function handleLaunch(body, origin) {
   // weight). The buildbot always has the right binary for whatever OS this
   // code is actually running on, which cloning fundamentally cannot.
   if (isRetroArch(emu) && !getCorePath(emu, platform)) {
+    step(`Getting the ${String(platform || '').toUpperCase()} core (first time only)`);
     await ensureRetroArchCore(emu, platform);
   }
   // Separate from the core itself — a core can be present while its
@@ -4486,7 +4686,7 @@ async function handleLaunch(body, origin) {
   // cores that need nothing, and once the files exist.
   if (isRetroArch(emu)) {
     const coreId = PLATFORM_CORES[String(platform || '').toLowerCase()];
-    if (coreId && CORE_SYSTEM_FILES[coreId]) await ensureCoreSystemFiles(emu, coreId);
+    if (coreId && CORE_SYSTEM_FILES[coreId]) { step('Checking the console\u2019s system files'); await ensureCoreSystemFiles(emu, coreId); }
   }
   // Netplay requires the ROM to actually load and run here, on this device —
   // the server-side /api/games/launch route this used to go through instead
@@ -4511,6 +4711,7 @@ async function handleLaunch(body, origin) {
   if (mirroredFile && fs.existsSync(mirroredFile)) {
     try { mirroredValid = fs.statSync(mirroredFile).size > 0; } catch { /* treat as invalid */ }
   }
+  step('Finding the game on this computer');
   let romFile = mirroredValid
     ? mirroredFile
     : await findRomAnywhere(cfg, gameId, title, platform, relativePath);
@@ -4525,6 +4726,7 @@ async function handleLaunch(body, origin) {
   lap('found');
   const folderRoot = ps3FolderRoot(mirroredFile) || ps3FolderRoot(romFile);
   if (folderRoot && !(ps3FolderRoot(romFile) && folderComplete(ps3FolderRoot(romFile)))) {
+    step('Copying the game folder from your host');
     const got = await ensureGameFolder(romUrl, folderRoot, title);
     if (!got.ok) return { status: got.status, json: got.json };
     romFile = got.eboot;
@@ -4564,7 +4766,8 @@ async function handleLaunch(body, origin) {
     const base = gameId || sanitizeName(title);
     const dest = mirroredFile || path.join(dir, `${base}${romExtFromUrl(romUrl)}`);
     try {
-      romFile = await downloadToFile(romUrl, dest);
+      step('Downloading the game to this computer', `launch:${key}`);
+      romFile = await downloadToFile(romUrl, dest, `launch:${key}`);
       invalidateRomIndexes(); // a file just landed under resolveRomDirectory(cfg) — see /cache-rom's identical note
     } catch (e) {
       return { status: 500, json: { success: false, error: `ROM download failed: ${e && e.message ? e.message : e}` } };
@@ -4584,6 +4787,7 @@ async function handleLaunch(body, origin) {
     if (share != null) {
       return { status: 409, json: { success: false, code: 'still_downloading', error: `${path.basename(romFile)} is still downloading (${Math.floor(share * 100)}% so far). It plays once the download has finished.` } };
     }
+    step('Checking the game file');
     romFile = await extractRomIfArchived(romFile, platform);
     lap('unpacked');
 
@@ -4591,11 +4795,15 @@ async function handleLaunch(body, origin) {
     let engineError = null;
     if (engineFor) {
       const coreId = engineCoreFor(platKey);
+      step('Getting SaveState Engine ready');
       const exe = await ensureEngine(hostUrl);
+      if (exe) step(`Getting the ${String(platform || '').toUpperCase()} core ready`);
       const core = exe ? await ensureEngineCore(coreId) : { ok: false, error: 'SaveState Engine isn\u2019t available from the host' };
       if (exe && core.ok) {
+        step('Checking the console\u2019s system files');
         await ensureEngineSystemFiles(coreId);
         carryOverRetroArchSave(romFile, coreId);
+        step('Loading the game (the first picture is on its way)');
         const run = await startEngine(exe, { core: core.path, romFile, origin: origin && isTrustedOrigin(origin) ? origin : null, gameId, hostUrl, token });
         if (run.ok) {
           return { status: 200, json: { success: true, launched: true, pid: run.pid, file: romFile, emulator: 'SaveState Engine', usedCache, engine: { port: run.port, key: run.key, ready: run.ready } } };
@@ -4636,6 +4844,12 @@ async function handleLaunch(body, origin) {
         return { status: 404, json: { success: false, error: `No RetroArch core for '${platform}' — the host doesn't have it available to clone, or couldn't be reached. Check Client Setup or try Auto-Install from Host.` } };
       }
       args.push('-L', core);
+      // Linux: controller profiles and settings (see linuxRetroArchInputArgs).
+      if (!IS_WIN && !IS_MAC) { step('Setting up your controllers'); args.push(...await linuxRetroArchInputArgs(emu)); }
+      // Its own log, so a game that closes straight away can say why.
+      // (RetroArch writes its log only with --verbose.)
+      args.push('--verbose', '--log-file', retroArchLogFile());
+      try { fs.rmSync(retroArchLogFile(), { force: true }); } catch { /* none yet */ }
       if (netplay?.role === 'host') {
         args.push('--host', '--port', String(netplay.port || 55435));
         if (netplay.nick) args.push('--nick', String(netplay.nick).replace(/[^a-zA-Z0-9_\- ]/g, '').slice(0, 32));
@@ -4676,7 +4890,9 @@ async function handleLaunch(body, origin) {
         console.error(`[engine] capturing ${path.basename(emu)}: ${run.error}; opening it on its own`);
       }
     }
-    const { pid, alive, stderr } = await spawnAndVerify(emu, args);
+    step(`Opening ${emulatorLabel(plat, emu)}`);
+    const { pid, alive, stderr: spawnErr } = await spawnAndVerify(emu, args);
+    const stderr = !alive && isRetroArch(emu) ? (retroArchLogErrors() || spawnErr) : spawnErr;
     if (!alive) {
       const plat = String(platform || '').toLowerCase();
       const hint = plat === 'ps2'
@@ -4686,7 +4902,9 @@ async function handleLaunch(body, origin) {
         : 'Check the emulator opens correctly on its own outside NexusEmu first.';
       return { status: 500, json: { success: false, error: `${emu.split(/[\\/]/).pop()} crashed on start: ${stderr || 'unknown error'}`, hint } };
     }
-    return { status: 200, json: { success: true, launched: true, pid, file: romFile, emulator: emu, usedCache, ...(engineError ? { engineError } : {}) } };
+    const padsSeen = linuxControllers();
+    const padWarning = padsSeen && padsSeen.pads.length && !padsSeen.readable ? LINUX_PAD_FIX : null;
+    return { status: 200, json: { success: true, launched: true, pid, file: romFile, emulator: emu, usedCache, ...(engineError ? { engineError } : {}), ...(padWarning ? { padWarning } : {}) } };
   } catch (e) {
     return { status: 500, json: { success: false, error: `Launch failed: ${e && e.message ? e.message : e}` } };
   }
@@ -5456,12 +5674,26 @@ function startEmbeddedLauncher(opts = {}) {
         return;
       }
 
+      // GET /launch/progress?gameId=: the step a Play is on, for the play panel.
+      if (req.method === 'GET' && p === '/launch/progress') {
+        send(launchProgress(String(url.searchParams.get('gameId') || url.searchParams.get('title') || '?')));
+        return;
+      }
+      // GET /controllers: which controllers this computer sees (Linux: and
+      // whether this account may read them).
+      if (req.method === 'GET' && p === '/controllers') {
+        const seen = linuxControllers();
+        send({ ok: true, platform: process.platform, pads: seen ? seen.pads : null, readable: seen ? seen.readable : null,
+          profiles: IS_WIN || IS_MAC ? null : padProfilesHere(LINUX_PAD_PROFILES), fix: seen && seen.pads.length && !seen.readable ? LINUX_PAD_FIX : null });
+        return;
+      }
       // GET /launch/status?pid=: is the game still running, or how did it end.
       if (req.method === 'GET' && p === '/launch/status') {
         const rec = runningGames.get(Number(url.searchParams.get('pid')) || 0);
         if (!rec) { send({ ok: true, known: false }); return; }
         send({ ok: true, known: true, running: rec.endedAt == null, emulator: rec.emulator, startedAt: rec.startedAt, endedAt: rec.endedAt,
-          exitCode: rec.exitCode, quick: rec.endedAt != null && rec.endedAt - rec.startedAt < 20_000, stderr: rec.endedAt != null ? rec.stderr : '' });
+          exitCode: rec.exitCode, quick: rec.endedAt != null && rec.endedAt - rec.startedAt < 20_000, stderr: rec.endedAt != null ? rec.stderr : '',
+          problem: rec.endedAt == null && isRetroArch(rec.emulator) && Date.now() - rec.startedAt < 120_000 ? retroArchLoadProblem() || null : null });
         return;
       }
       // POST /launch/stop { pid }: close a game this launcher started.

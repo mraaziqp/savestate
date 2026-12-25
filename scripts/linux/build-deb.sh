@@ -39,7 +39,7 @@ tar -xJf "$WORK/$NODE_FILE" -C "$WORK/node" --strip-components=1
 
 # ── Files ─────────────────────────────────────────────────────────────────
 mkdir -p "$PKG/DEBIAN" "$PKG/opt/savestate/node/bin" "$PKG/usr/bin" "$PKG/usr/share/applications" \
-  "$PKG/etc/xdg/autostart" "$PKG/usr/share/icons/hicolor/512x512/apps" "$PKG/usr/share/doc/savestate"
+  "$PKG/usr/lib/udev/rules.d" "$PKG/etc/xdg/autostart" "$PKG/usr/share/icons/hicolor/512x512/apps" "$PKG/usr/share/doc/savestate"
 cp "$WORK/node/bin/node" "$PKG/opt/savestate/node/bin/node"
 cp "$WORK/node/LICENSE" "$PKG/opt/savestate/node/LICENSE"
 cp "$ROOT/client-launcher.cjs" "$PKG/opt/savestate/client-launcher.cjs"
@@ -82,6 +82,15 @@ FLAGS="--app=$URL --user-data-dir=$PROFILE --class=SaveState --name=SaveState --
 for b in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge brave-browser; do
   if command -v "$b" >/dev/null 2>&1; then exec "$b" $FLAGS; fi
 done
+# Zorin, Mint and others often install browsers from Flathub: those aren't
+# on PATH, and the page then opened in Firefox. They keep their own profile.
+if command -v flatpak >/dev/null 2>&1; then
+  for a in com.google.Chrome org.chromium.Chromium com.brave.Browser com.microsoft.Edge; do
+    if flatpak info "$a" >/dev/null 2>&1; then
+      exec flatpak run "$a" "--app=$URL" --class=SaveState --unsafely-treat-insecure-origin-as-secure=http://127.0.0.1:17373,http://127.0.0.1:17374 --enable-features=InsecurePrivateNetworkRequestsAllowed
+    fi
+  done
+fi
 exec xdg-open "$URL"
 EOF
 chmod 755 "$PKG/usr/bin/savestate" "$PKG/usr/bin/savestate-launcher" "$PKG/opt/savestate/node/bin/node"
@@ -108,6 +117,16 @@ Exec=/usr/bin/savestate-launcher
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
 EOF
+
+# Controllers readable by the person at the computer. systemd does this for
+# devices it marks as joysticks; a pad it doesn't (or an older system) was
+# invisible to RetroArch and the browser alike ("controllers don't pick up").
+cat > "$PKG/usr/lib/udev/rules.d/71-savestate-controllers.rules" <<'EOF'
+# SaveState: game controllers can be read by whoever is signed in at this computer.
+SUBSYSTEM=="input", ENV{ID_INPUT_JOYSTICK}=="1", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="js[0-9]*", TAG+="uaccess"
+EOF
+chmod 644 "$PKG/usr/lib/udev/rules.d/71-savestate-controllers.rules"
 
 cat > "$PKG/usr/share/doc/savestate/copyright" <<'EOF'
 SaveState for Linux. Includes Node.js (https://nodejs.org), MIT licence:
@@ -148,6 +167,11 @@ cat > "$PKG/DEBIAN/postinst" <<'EOF'
 set -e
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+# Controllers already plugged in get the new rule now, not after a reboot.
+if command -v udevadm >/dev/null 2>&1; then
+  udevadm control --reload-rules 2>/dev/null || true
+  udevadm trigger --subsystem-match=input --action=change 2>/dev/null || true
+fi
 [ "$1" = "configure" ] || exit 0
 u="${SUDO_USER:-}"
 if [ -z "$u" ] && [ -n "${PKEXEC_UID:-}" ]; then u=$(getent passwd "$PKEXEC_UID" | cut -d: -f1); fi

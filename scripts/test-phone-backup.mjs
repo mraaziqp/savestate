@@ -100,9 +100,21 @@ try {
   const mine = await call("1", "GET", "/api/phone/mine?fresh=1");
   check(mine.body.count === 3 && mine.body.files.every((f) => f.verified), `listing shows the 3 saved files, all checked (${mine.body.count})`);
 
+  // Cancel clears the pieces; asking twice for the same finish keeps one good copy
+  const cb = crypto.randomBytes(5000), ch = sha(cb);
+  const cs = await call("1", "POST", "/api/phone/mine/start", { name: "cancel.jpg", size: cb.length, firstHash: ch });
+  await call("1", "PUT", `/api/phone/mine/${cs.body.uploadId}/chunk?index=0`, cb, { "X-Chunk-Sha256": ch });
+  await call("2", "POST", `/api/phone/mine/${cs.body.uploadId}/cancel`, {});
+  const kept = await call("1", "POST", "/api/phone/mine/start", { name: "cancel.jpg", size: cb.length, firstHash: ch });
+  check(kept.body.received?.length === 1, "another account can't cancel an upload");
+  await call("1", "POST", `/api/phone/mine/${cs.body.uploadId}/cancel`, {});
+  const gone = await call("1", "POST", "/api/phone/mine/start", { name: "cancel.jpg", size: cb.length, firstHash: ch });
+  check(gone.body.received?.length === 0, "cancel clears the pieces already sent");
+  await call("1", "POST", `/api/phone/mine/${cs.body.uploadId}/cancel`, {});
+
   // Too big for any disk: refused up front, nothing written
   const huge = await call("1", "POST", "/api/phone/mine/start", { name: "huge.mov", size: 2 ** 52, firstHash: sha(Buffer.from("x")) });
-  check(huge.status === 507 && /out of room/i.test(huge.body.error), "a file with no room anywhere is refused up front");
+  check(huge.status === 507 && /out of (room|space)/i.test(huge.body.error), "a file with no room anywhere is refused up front");
 
   // No pieces left behind
   const left = [...await readdir(path.join(rootA, ".incoming")).catch(() => []), ...await readdir(path.join(rootB, ".incoming")).catch(() => [])];

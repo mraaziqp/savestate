@@ -363,9 +363,25 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
   }));
 
   // ── Put together, read back, check, and keep ──
+  // One at a time per upload: a phone that lost the answer asks again, and two
+  // runs would write the same file over each other.
+  const finishing = new Set<string>();
   app.post("/api/phone/mine/:id/finish", express.json(), guard(async (req, res, w) => {
     const id = String(req.params.id);
     if (!/^[a-f0-9]{32}$/.test(id)) return res.status(400).json({ error: "Bad upload" });
+    if (finishing.has(id)) return res.status(503).json({ error: "Still checking the saved copy", busy: true });
+    finishing.add(id);
+    try { return await finish(req, res, w, id); } finally { finishing.delete(id); }
+  }));
+  /** The person pressed Cancel: the pieces sent so far go, so they don't fill the disk for a week. */
+  app.post("/api/phone/mine/:id/cancel", guard(async (req, res, w) => {
+    const id = String(req.params.id);
+    if (!/^[a-f0-9]{32}$/.test(id)) return res.status(400).json({ error: "Bad upload" });
+    const inc = finishing.has(id) ? null : await findIncoming(id);
+    if (inc && inc.meta.owner === w.owner) await rm(tmpDir(inc.root, id), { recursive: true, force: true });
+    res.json({ ok: true });
+  }));
+  async function finish(req: express.Request, res: express.Response, w: Person, id: string) {
     const inc = await findIncoming(id);
     if (!inc || inc.meta.owner !== w.owner) return res.status(404).json({ error: "Upload not found: start it again" });
     const { meta, root } = inc;
@@ -426,7 +442,7 @@ export function registerPhoneBackup(app: express.Express, deps: PhoneBackupDeps)
     copySoon(w.owner);
     deps.log("INFO", `Phone backup: ${w.label} saved ${rel} (${(meta.size / 1024 ** 2).toFixed(1)} MB, checked)`);
     res.json({ ok: true, verified: true, path: rel, name: finalName, size: meta.size, sha256 });
-  }));
+  }
 
   // ── Open or download one's own file ──
   app.get("/api/phone/mine/file", guard(async (req, res, w) => {

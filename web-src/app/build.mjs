@@ -149,6 +149,7 @@ const before = shell;
     `NxConnections=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.Connections}))),` +
     `NxShelf=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.GameShelf}))),` +
     `NxPhoneBackup=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.PhoneBackup}))),` +
+    `NxUploadBar=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.UploadBar}))),` +
     `NxPause=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.PauseAll}))),` +
     `NxGameSetup=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.GameSetup}))),` +
     `NxPlayOverlay=(0,s.lazy)(()=>NxLoad().then(t=>({default:t.PlayOverlay}))),` +
@@ -164,7 +165,7 @@ const before = shell;
     `function NxRoot(){var t=!1;try{var w=/^https?:$/.test(location.protocol)&&!to()&&!Fe()&&!Ht(location.hostname)&&(!zt()||String(zt()).indexOf(location.origin)===0);` +
     `t=w&&(!localStorage.getItem("nexus_token")||new URLSearchParams(location.search).has("reset"))}catch{}` +
     // Signed in: the app, with household profiles over it ("Who's watching?", the profile chip).
-    `return t?(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxWelcome,{})}):(0,e.jsxs)(e.Fragment,{children:[(0,e.jsx)(Yl,{}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxProfiles,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxGetStarted,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxScreens,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxGameSetup,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxPlayOverlay,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxPhonePlay,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxPause,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxRemote,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxPlayTogether,{})})]})}` +
+    `return t?(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxWelcome,{})}):(0,e.jsxs)(e.Fragment,{children:[(0,e.jsx)(Yl,{}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxProfiles,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxGetStarted,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxScreens,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxGameSetup,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxPlayOverlay,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxPhonePlay,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxPause,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxUploadBar,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxRemote,{})}),(0,e.jsx)(s.Suspense,{fallback:null,children:(0,e.jsx)(NxPlayTogether,{})})]})}` +
     `function Jl(){return $s?(0,e.jsx)(Ri,{sessionId:$s.sessionId,initialTitle:$s.title}):(0,e.jsx)(NxRoot,{})}`);
 }
 
@@ -1104,6 +1105,15 @@ for (const chunk of ["MediaHub-", "WatchParty-"]) {
   if (ch !== before) writeFileSync(file, ch);
 }
 
+// Controllers page heading still carried the old name ("Nexus App").
+{
+  const file = path.join(assets, find("ControllerSettings-"));
+  const text = readFileSync(file, "utf8");
+  const out = patch(text, "controllers page says SaveState", 'children:"Controller layout in SaveState"',
+    'children:"Controller Layout — Nexus App"', 'children:"Controller layout in SaveState"');
+  if (out !== text) writeFileSync(file, out);
+}
+
 // 3k. Game details on a member's PC. In a browser on https the panel declared
 //     "desktop app missing" without asking the launcher (Chrome and Edge can
 //     reach 127.0.0.1 from https), so the one-click launcher never counted.
@@ -1489,6 +1499,12 @@ for (const f of ["index.html", "manifest.webmanifest"]) {
   ep = patch(ep, "arcade romset name used", "window.EJS_gameName=nxRomName||",
     '(window.EJS_gameName=r.fileName||String(r.relative_path||r.relativePath||"").split(String.fromCharCode(92)).join("/").split("/").pop()||void 0)',
     '(window.EJS_gameName=nxRomName||r.fileName||String(r.relative_path||r.relativePath||"").split(String.fromCharCode(92)).join("/").split("/").pop()||void 0)');
+  // "Now Loading" covered EmulatorJS's own progress ("Download Game Data
+  // 45%"), so a 30 s download looked like nothing happening. boot.js
+  // (nxEjsStep) copies the player's real step and percentage into this line.
+  ep = patch(ep, "browser player shows its real loading step", 'id:"nx-ejs-step"',
+    '," ",b," core"]})',
+    '," ",b," core"]}),(0,e.jsx)("div",{id:"nx-ejs-step",className:"nx-ejs-step","aria-live":"polite"})');
   ep = patch(ep, "browser games turn to landscape on phones", "window.nxLandscape?.(!0)",
     'if(x){try{screen.orientation?.lock?.("landscape")}catch{}return()=>{try{screen.orientation?.unlock?.()}catch{}}}',
     'if(x){try{window.nxLandscape?.(!0)}catch{}return()=>{try{window.nxLandscape?.(!1)}catch{}}}');

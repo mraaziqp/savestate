@@ -352,6 +352,51 @@ import { standIn } from "./standin.js";
     return res;
   };
 
+  // ── Games the host's own server starts ──────────────────────────────────
+  // On the host PC, Play in the game details starts the emulator through the
+  // server (POST /api/games/launch, from four places in the compiled
+  // details), and the play panel never opened: no steps, no word when it
+  // failed, none when the game didn't load ("it says it's launching, then
+  // nothing"). Each such launch now drives the play panel (PlayOverlay then
+  // follows the game through /api/games/now-playing). Only on the host
+  // itself: a phone streaming from the host has its own screens, and a caller
+  // that already announced the game is left alone.
+  const announced = new Map();
+  window.addEventListener("nexus:play", (e) => { const id = e.detail?.game?.id; if (id) announced.set(id, Date.now()); });
+  const gameFor = (id) => {
+    const last = window.__nxLastGame;
+    if (last?.id === id) return last;
+    const card = document.querySelector(`[data-gameid="${CSS.escape(id)}"]`);
+    const title = card?.querySelector(".nxs-title")?.textContent || card?.getAttribute("title")?.replace(/\s*\([^)]*\)$/, "") || "This game";
+    return { id, title };
+  };
+  const launchInner = window.fetch.bind(window);
+  window.fetch = async function (input, init) {
+    let id = null;
+    try {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url;
+      if (url && String(init?.method ?? "").toUpperCase() === "POST" && new URL(url, location.href).pathname === "/api/games/launch"
+        && localStorage.getItem("nexus_setup_role") !== "client" && !window.nxRuns?.isPhone?.()) {
+        const b = JSON.parse(String(init?.body ?? "{}"));
+        if (b?.game_id && !b.netplay && !b.prefer_client && Date.now() - (announced.get(b.game_id) ?? 0) > 3000) id = String(b.game_id);
+      }
+    } catch { /* not a launch */ }
+    if (!id) return launchInner(input, init);
+    const game = gameFor(id);
+    const say = (d) => window.dispatchEvent(new CustomEvent("nexus:play", { detail: { mode: "host", game, ...d } }));
+    say({ phase: "starting" });
+    try {
+      const res = await launchInner(input, init);
+      const body = await res.clone().json().catch(() => ({}));
+      if (res.ok && body.success !== false && (body.launched !== false || body.suppressed)) say({ phase: "started", result: { pid: body.pid ?? null, emulator: body.emulator ?? null, host: true } });
+      else say({ phase: "failed", error: body.error || "It didn\u2019t start." });
+      return res;
+    } catch (e) {
+      say({ phase: "failed", error: "SaveState didn\u2019t answer. Try again." });
+      throw e;
+    }
+  };
+
   // ── Screens in use ──────────────────────────────────────────────────────
   // A film that won't start because the plan's screens are taken: the server
   // answers 409 stream_limit. The player asks through hls.js (XHR) or a plain
@@ -460,6 +505,33 @@ import { standIn } from "./standin.js";
       }
     } catch { /* not allowed here (no gesture, a desktop browser): leave it */ }
   };
+
+  // ── The browser player's real loading step ──────────────────────────────
+  // The player's "Now Loading" screen covers EmulatorJS's own progress text
+  // (.ejs_loading_text: "Download Game Core", "Download Game Data 45%",
+  // "Decompress Game Data"), so a long download looked like a hang. Its text
+  // and percentage are copied into #nx-ejs-step (added by build.mjs), with a
+  // plain note when nothing has moved for 40 seconds.
+  {
+    const PLAIN = [[/download game core/i, "Getting the emulator"], [/decompress game core/i, "Unpacking the emulator"],
+      [/download game bios/i, "Getting the console's system files"], [/download game data|download game/i, "Downloading the game"],
+      [/decompress game data|decompress/i, "Unpacking the game"], [/download game state/i, "Getting your save"], [/network error/i, "The download failed (network error)"]];
+    let last = "", since = 0, shown = "";
+    setInterval(() => {
+      const box = document.getElementById("nx-ejs-step");
+      if (!box) { last = ""; shown = ""; return; }
+      const raw = (document.querySelector("#ejs-game-container .ejs_loading_text, .ejs_loading_text")?.textContent ?? "").trim();
+      const now = Date.now();
+      if (raw !== last) { last = raw; since = now; }
+      const pctM = /(\d{1,3})\s*%/.exec(raw);
+      const pct = pctM ? Math.min(100, Number(pctM[1])) : null;
+      const plain = raw ? (PLAIN.find(([re]) => re.test(raw))?.[1] ?? raw.replace(/\s*\d{1,3}\s*%.*$/, "")) : "Starting the game";
+      const idle = Math.round((now - since) / 1000);
+      const note = since && idle >= 40 ? `Nothing has moved for ${idle} s. A big game can take a while on a slow connection; if it stays here, close and try again.` : "";
+      const html = `<style>@keyframes nxEjsIndef{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}</style><span>${plain.replace(/[<>&]/g, "")}${pct != null ? ` · ${pct}%` : ""}</span><i style="display:block;height:6px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden;margin:8px auto 0;width:min(260px,70vw)"><b style="display:block;height:100%;width:${pct ?? 30}%;background:linear-gradient(90deg,var(--acc,#4d7cff),var(--acc2,#22d3ee));${pct == null ? "animation:nxEjsIndef 1.3s ease-in-out infinite" : "transition:width .3s"}"></b></i>${note ? `<small style="display:block;margin-top:8px;color:#fde68a;max-width:320px">${note}</small>` : ""}`;
+      if (html !== shown) { box.innerHTML = html; shown = html; box.style.cssText = "font:600 13px system-ui,sans-serif;color:rgba(255,255,255,.75);margin-top:10px"; }
+    }, 400);
+  }
 
   // Full screen during a game turns a phone sideways by itself, and a Rotate
   // button turns it (or back) with one tap. A browser refuses the turn at game

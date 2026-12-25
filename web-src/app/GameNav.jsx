@@ -5,6 +5,7 @@
 // (build.mjs "games home" / "game shelf"), so a choice made on the home is
 // handed to the library through `handoff`, read once when the library opens.
 import React, { useEffect, useRef } from "react";
+import { isPhone } from "./devices.js";
 
 export const handoff = { system: null, query: "", genre: "", focus: false };
 
@@ -33,7 +34,7 @@ const CSS = `
 `;
 
 /**
- * mode: "browse" | "all" | "@fav" | "@playtogether" | "@recent".
+ * mode: "browse" | "all" | "@fav" | "@playtogether" | "@recent" | "@mobile".
  * go(mode) switches place; search is { value, onChange, onKeyboard, total, loading, inputRef }.
  */
 // Switching between the home and the library swaps the whole view, so the
@@ -58,15 +59,20 @@ export function GameNav({ mode, go, counts = {}, admin = false, tools, onTools, 
       {label}{n != null && <b>{n.toLocaleString()}</b>}
     </button>
   );
+  // Games that play on a phone: on a phone it's the first thing after All.
+  const phone = isPhone();
+  const mobile = counts.mobile > 0 && item("@mobile", phone ? "📱 Plays on this phone" : "📱 On phones", counts.mobile);
   return (
     <div className="gnav" ref={root} role="navigation" aria-label="My games">
       <style>{CSS}</style>
       <div className="gnav-modes" role="group" aria-label="Show">
         {item("browse", "Browse")}
         {item("all", "All games", counts.all)}
+        {phone && mobile}
         {counts.fav > 0 && item("@fav", "♥ Favourites", counts.fav)}
         {counts.recent > 0 && item("@recent", "Recently played", counts.recent)}
         {counts.together > 0 && item("@playtogether", "👥 2+ players", counts.together)}
+        {!phone && mobile}
         {admin && onTools && <button type="button" aria-pressed={!!tools} onClick={onTools}>Library tools</button>}
       </div>
       {search && (

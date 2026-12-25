@@ -8043,15 +8043,17 @@ async function startServer() {
     res.status(400).json({ error: "accept, reject or reset" });
   });
 
-  app.get("/api/games/now-playing", (_req, res) => {
-    const running = [...runningEmulatorPids.entries()].map(([game_id, s]) => ({
+  app.get("/api/games/now-playing", async (_req, res) => {
+    const running = await Promise.all([...runningEmulatorPids.entries()].map(async ([game_id, s]) => ({
       game_id,
       title: s.title,
       platform: s.platform,
       pid: s.pid,
       startedAt: new Date(s.startedAt).toISOString(),
       elapsedSeconds: Math.floor((Date.now() - s.startedAt) / 1000),
-    }));
+      // A game that didn't load in its first two minutes (play panel).
+      problem: s.log && Date.now() - s.startedAt < 120_000 ? await retroArchLoadProblem(s.log) : null,
+    })));
     res.json({ running });
   });
 
@@ -8947,7 +8949,17 @@ async function startServer() {
   });
 
   // ── Running emulator PID tracker + session recorder ──────────
-  type RunningSession = { pid: number; startedAt: number; userId?: string; title: string; platform: string };
+  type RunningSession = { pid: number; startedAt: number; userId?: string; title: string; platform: string; log?: string };
+  // RetroArch stays open on its menu when a game fails to load, which looked
+  // like Play doing nothing. Its log (written with --verbose) says why; only
+  // load failures count, since some cores log harmless notices as errors.
+  const HOST_RA_LOG = path.join(PERSIST_DIR, "retroarch-last.log");
+  async function retroArchLoadProblem(file: string): Promise<string | null> {
+    const text = await readFile(file, "utf8").catch(() => "");
+    const bad = text.split(/\r?\n/).filter((l) => /failed to load (content|game)|didn't recognize|not a \w+ game|could not (load|open) (the )?(content|game|rom)|(bios|firmware)\b.*\b(missing|not found)|(missing|not found)\b.*\b(bios|firmware)/i.test(l));
+    const uniq = [...new Set(bad.map((l) => l.replace(/^\s*(\[[^\]]*\]\s*)+/, "").replace(/(?:[A-Za-z]:[\\/]|\/(?:home|mnt|media|Users|srv|share)\/).*?\.[A-Za-z0-9]{1,4}(?=[\s.,:;)]|$)/g, "the game file").trim()))];
+    return uniq.length ? uniq.slice(-2).join(" · ").slice(0, 300) : null;
+  }
   const runningEmulatorPids = new Map<string, RunningSession>();
 
   // Single-instance policy for host launches.
@@ -9599,6 +9611,9 @@ async function startServer() {
         ensuredNativeSaveDirs.add(launchUserId);
       }
       args.push("--appendconfig", overrideCfgPath);
+      // Its own log, so the play panel can say why a game didn't load.
+      args.push("--verbose", "--log-file", HOST_RA_LOG);
+      await rm(HOST_RA_LOG, { force: true }).catch(() => {});
 
       args.push("-L", resolvedCorePath);
       if (gpu_profile === "4k") args.push("--set-shader", "shaders/presets/crt_royale.slangp");
@@ -9641,7 +9656,7 @@ async function startServer() {
 
       const launchPayload = (req as any).authPayload as any;
       if (pid) {
-        const newSession: RunningSession = { pid, startedAt: Date.now(), userId: launchPayload?.userId, title: game.title ?? game_id, platform: game.platform ?? 'unknown' };
+        const newSession: RunningSession = { pid, startedAt: Date.now(), userId: launchPayload?.userId, title: game.title ?? game_id, platform: game.platform ?? 'unknown', ...(args.includes(HOST_RA_LOG) ? { log: HOST_RA_LOG } : {}) };
         runningEmulatorPids.set(game_id, newSession);
       }
       log("INFO", `Emulator running (PID: ${pid}) — ${game.title}`, "launcher");
@@ -27088,9 +27103,10 @@ Keep it concise (2-4 short paragraphs). High-tech tone — you are a gaming AI, 
   app.post("/api/engine/android/report", (req, res) => {
     if (!requireAnyAuth(req, res)) return;
     const b = (req.body || {}) as Record<string, unknown>;
-    const keep = ["game", "platform", "coreId", "core", "gpu", "device", "android", "fps", "pace_fps", "declared_fps", "frame_ms", "sound_ms", "width", "height", "sound", "paused"];
+    const keep = ["game", "platform", "coreId", "core", "gpu", "device", "android", "fps", "pace_fps", "declared_fps", "frame_ms", "sound_ms", "width", "height", "sound", "paused", "error"];
     const r: Record<string, unknown> = { at: new Date().toISOString() };
-    for (const k of keep) if (b[k] !== undefined) r[k] = typeof b[k] === "string" ? String(b[k]).slice(0, 120) : b[k];
+    // "error": a game that couldn't start on the phone (GameActivity.failed).
+    for (const k of keep) if (b[k] !== undefined) r[k] = typeof b[k] === "string" ? String(b[k]).slice(0, k === "error" ? 400 : 120) : b[k];
     androidReports.unshift(r);
     androidReports.length = Math.min(androidReports.length, 200);
     if (!androidReportsSave) androidReportsSave = setTimeout(() => { androidReportsSave = null; writeFile(ANDROID_REPORTS_FILE, JSON.stringify(androidReports)).catch(() => {}); }, 5000);

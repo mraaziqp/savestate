@@ -8,6 +8,7 @@ import { Img } from "./imagery.jsx";
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import { useStyles, Icon, goTab } from "./lib.jsx";
 import { isPlayTogetherGame } from "./Where.jsx";
+import { mobileHere } from "./devices.js";
 import { GameNav, handoff } from "./GameNav.jsx";
 import { useGroups, useMeta, factsOf, useFavourites, readiness, sysName, coverOf, withFacts, surprise, hasArt } from "./gamedata.js";
 
@@ -121,7 +122,7 @@ export function GamesHome({ games, loading, play: open, all, platform, kinds: _k
   const { ids: favIds } = useFavourites();
   const [bad, setBad] = useState("");
   const [picking, setPicking] = useState(false);
-  const play = async (g) => open(await withFacts(g));
+  const play = async (g) => { const full = await withFacts(g); window.__nxLastGame = full; open(full); };
 
   const retail = useMemo(() => groups.filter((x) => !x.kind?.length), [groups]);
   const ready = useMemo(() => retail.filter((x) => readiness(x.platform).tone !== "no"), [retail]);
@@ -151,7 +152,7 @@ export function GamesHome({ games, loading, play: open, all, platform, kinds: _k
     return [...n].filter(([, c]) => c >= 1).sort((a, b) => b[1] - a[1]).slice(0, 24);
   }, [groups, meta]);
   const two = (x) => isPlayTogetherGame(x.primary) || (factsOf(meta, x.primary)?.players ?? 0) > 1;
-  const counts = useMemo(() => ({ all: groups.length, fav: favs.length, recent: groups.filter((x) => x.lastPlayed).length, together: groups.filter(two).length }), [groups, favs, meta]);
+  const counts = useMemo(() => ({ all: groups.length, fav: favs.length, recent: groups.filter((x) => x.lastPlayed).length, together: groups.filter(two).length, mobile: groups.filter((x) => mobileHere(x.platform)).length }), [groups, favs, meta]);
   const [tools, setTools] = useState(false);
   // Open the full library, narrowed (GameNav handoff).
   const open_ = (h) => { Object.assign(handoff, { system: "", query: "", genre: "", focus: false }, h); all(); };
